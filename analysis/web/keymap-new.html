@@ -1,0 +1,1545 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IINE Ananke 2 · 复古矢量悬浮改键器（全 10 款官方配色）</title>
+  <style>
+    :root {
+      --bg: #ece8df;
+      --dot: #d6d0c3;
+      --surface: #faf8f4;
+      --surface-2: #f1ede4;
+      --border: #d5cfc1;
+      --border-strong: #b6ae9d;
+      --text: #22201d;
+      --text-2: #5c574f;
+      --text-muted: #847d72;
+      --accent: #b83b64;
+      --accent-soft: #fae6ed;
+      --accent-text: #96294d;
+      --dirty: #c96a08;
+      --dirty-soft: #fef0db;
+      --ok: #1e7c45;
+      --ok-soft: #ddf5e6;
+      --danger: #c62828;
+      --danger-soft: #fde8e8;
+      --shadow: 0 12px 32px rgba(34, 32, 29, 0.12);
+      --shadow-sm: 0 2px 8px rgba(34, 32, 29, 0.08);
+    }
+
+    [data-theme="dark"] {
+      --bg: #15161a;
+      --dot: #262830;
+      --surface: #1f2128;
+      --surface-2: #282b34;
+      --border: #353946;
+      --border-strong: #4e5466;
+      --text: #f0eee9;
+      --text-2: #b8b5ad;
+      --text-muted: #828593;
+      --accent: #e0638c;
+      --accent-soft: #3d1e2b;
+      --accent-text: #f79ab8;
+      --dirty: #f5b041;
+      --dirty-soft: #3d2a0d;
+      --ok: #4ade80;
+      --ok-soft: #133420;
+      --danger: #f87171;
+      --danger-soft: #411818;
+      --shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
+      --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.35);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; min-height: 100vh;
+      background-color: var(--bg);
+      background-image: radial-gradient(var(--dot) 1.2px, transparent 1.2px);
+      background-size: 18px 18px;
+      color: var(--text);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 14px;
+    }
+
+    .retro-shell {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 14px 14px 96px;
+      gap: 12px;
+    }
+
+    /* Top Floating Status Capsule */
+    .capsule {
+      width: 100%;
+      max-width: 980px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 8px 14px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .cap-group { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+
+    .led {
+      width: 9px; height: 9px; border-radius: 999px; background: var(--text-muted);
+    }
+    .led.online { background: var(--ok); box-shadow: 0 0 0 4px var(--ok-soft); }
+    .led.demo { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+
+    .cap-title { font-weight: 700; font-size: 14px; letter-spacing: 0.2px; }
+    .cap-meta { font-size: 12px; color: var(--text-2); }
+
+    .pill-tag {
+      font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+      background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border);
+    }
+    .pill-tag.accent { background: var(--accent-soft); color: var(--accent-text); border-color: transparent; }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 0.14s, border-color 0.14s, transform 0.08s;
+    }
+    .btn:hover:not(:disabled) { background: var(--surface-2); border-color: var(--border-strong); }
+    .btn:active:not(:disabled) { transform: translateY(1px); }
+    .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+    .btn-accent { background: var(--accent); color: #ffffff; border-color: var(--accent); }
+    .btn-accent:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); border-color: var(--accent); }
+    .btn-danger { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
+    .btn-danger:hover:not(:disabled) { background: var(--danger); color: #ffffff; }
+    .btn-chip.active { background: var(--accent-soft); color: var(--accent-text); border-color: var(--accent); }
+
+    /* Colorway Bar */
+    .colorway-bar {
+      width: 100%;
+      max-width: 980px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 8px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      box-shadow: var(--shadow-sm);
+    }
+    .swatch-list {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .swatch-btn {
+      appearance: none;
+      border: 1.5px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text-2);
+      border-radius: 999px;
+      padding: 4px 9px 4px 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: border-color 0.14s, background 0.14s, transform 0.08s;
+    }
+    .swatch-btn:hover { border-color: var(--border-strong); color: var(--text); }
+    .swatch-btn.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent-text);
+    }
+    .swatch-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 999px;
+      border: 1px solid rgba(0, 0, 0, 0.22);
+      display: inline-block;
+      flex-shrink: 0;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Quick Strip */
+    .quick-strip {
+      width: 100%;
+      max-width: 980px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 0 4px;
+    }
+
+    /* Center Stage */
+    .stage-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 980px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      box-shadow: var(--shadow-sm);
+      padding: 18px 14px 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .retro-svg {
+      width: 100%;
+      max-width: 780px;
+      height: auto;
+      display: block;
+      user-select: none;
+    }
+
+    .r-slot { cursor: pointer; }
+    .r-slot:hover .r-shape { filter: brightness(1.12); }
+    .r-ring { fill: none; stroke: transparent; stroke-width: 3; transition: stroke 0.14s; }
+    .r-slot.selected .r-ring { stroke: var(--accent); }
+    .r-slot.swap-wait .r-ring { stroke: var(--dirty); stroke-dasharray: 4 3; }
+    .r-wire { fill: none; stroke: var(--border-strong); stroke-width: 1.1; stroke-dasharray: 2.5 3; }
+    .r-slot.selected .r-wire { stroke: var(--accent); stroke-dasharray: none; stroke-width: 1.7; }
+    .r-tag-bg { fill: var(--surface-2); stroke: var(--border-strong); stroke-width: 1.1; }
+    .r-slot.dirty .r-tag-bg { stroke: var(--dirty); stroke-width: 1.8; }
+    .r-slot.selected .r-tag-bg { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.8; }
+    .r-tag-k { font-size: 11px; font-weight: 700; fill: var(--text-muted); }
+    .r-tag-v { font-size: 12px; font-weight: 700; fill: var(--text); }
+    .r-slot.selected .r-tag-v { fill: var(--accent-text); }
+
+    .stage-hint {
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--text-muted);
+      text-align: center;
+    }
+
+    /* Floating Popover Card */
+    .popover {
+      position: absolute;
+      z-index: 30;
+      width: 316px;
+      max-width: calc(100% - 24px);
+      background: var(--surface);
+      border: 1.5px solid var(--accent);
+      border-radius: 18px;
+      box-shadow: var(--shadow);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      top: 16px;
+      right: 16px;
+    }
+    .popover.side-left { right: auto; left: 16px; }
+    @media (max-width: 720px) {
+      .popover, .popover.side-left {
+        position: static;
+        width: 100%;
+        max-width: 100%;
+        margin-top: 12px;
+      }
+    }
+
+    .pop-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding-bottom: 8px; border-bottom: 1px solid var(--border);
+    }
+    .pop-title { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+
+    .rec-pad {
+      border: 1.5px dashed var(--border-strong);
+      background: var(--surface-2);
+      border-radius: 12px;
+      padding: 10px;
+      text-align: center;
+      cursor: pointer;
+    }
+    .rec-pad.active {
+      border-style: solid;
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .mod-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+    .mod-pill {
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2);
+      border-radius: 8px; padding: 4px 2px; font-size: 11px; font-weight: 700; cursor: pointer; text-align: center;
+    }
+    .mod-pill.active { background: var(--accent); color: #ffffff; border-color: var(--accent); }
+
+    .sel-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    select {
+      width: 100%; border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+      border-radius: 10px; padding: 6px 8px; font-size: 12px; outline: none;
+    }
+    select:focus { border-color: var(--accent); }
+
+    .gp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+    .chip-wrap { display: flex; flex-wrap: wrap; gap: 5px; }
+    .media-scroll { max-height: 200px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+
+    .range-line { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
+    .range-line input[type="range"] { flex: 1; accent-color: var(--accent); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; min-width: 34px; text-align: right; color: var(--text); }
+
+    .settings-panel {
+      width: 100%;
+      max-width: 520px;
+      padding: 14px 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* Bottom Floating Dock */
+    .dock-wrap {
+      position: fixed;
+      bottom: 14px;
+      left: 0;
+      right: 0;
+      z-index: 40;
+      display: flex;
+      justify-content: center;
+      padding: 0 12px;
+      pointer-events: none;
+    }
+    .dock {
+      pointer-events: auto;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      box-shadow: var(--shadow);
+      padding: 6px 10px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .dock-sep { width: 1px; height: 20px; background: var(--border); margin: 0 2px; }
+    .dock-tab {
+      border: none; background: transparent; color: var(--text-2);
+      border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 600;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    }
+    .dock-tab:hover { color: var(--text); background: var(--surface-2); }
+    .dock-tab.active { background: var(--accent-soft); color: var(--accent-text); }
+    .dirty-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--dirty); }
+
+    /* Modal */
+    .modal-bg {
+      position: fixed; inset: 0; z-index: 60;
+      background: rgba(15, 16, 20, 0.56);
+      display: flex; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal {
+      width: 100%; max-width: 540px; max-height: 84vh; overflow-y: auto;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 20px;
+      box-shadow: var(--shadow); padding: 18px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .diff-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .diff-table th, .diff-table td { padding: 7px 6px; border-bottom: 1px solid var(--border); text-align: left; }
+    .diff-old { color: var(--text-muted); text-decoration: line-through; }
+    .diff-new { color: var(--accent-text); font-weight: 700; }
+    .log-box {
+      background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px;
+      padding: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+      max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
+    }
+    .log-ok { color: var(--ok); }
+    .log-err { color: var(--danger); }
+
+    .toast {
+      position: fixed; bottom: 72px; right: 18px; z-index: 70;
+      background: var(--text); color: var(--surface);
+      padding: 8px 14px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      box-shadow: var(--shadow-sm); opacity: 0; transform: translateY(-6px);
+      pointer-events: none; transition: opacity 0.16s, transform 0.16s;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div id="app" class="retro-shell"></div>
+  <script>
+(() => {
+  const IS_PREVIEW = false;
+
+  // === 0. 全 10 款良值官方配色定义（对应 iine.store 官方款色） ===
+  const COLORWAYS = [
+    {
+      id: 'retro_gray', name: '复古灰白',
+      body: '#eae1d8', inner: '#dfd5ca', stroke: '#bfb5a8', logo: '#585a63',
+      dpad: '#262628', dpadHi: '#3d3d42', dpadTxt: '#c7c5c0',
+      abxy: { A: '#a8416e', B: '#a8416e', X: '#a8416e', Y: '#a8416e' }, abxyTxt: '#ffffff',
+      small: '#262628', smallTxt: '#ffffff', pill: '#8c857e', shoulder: '#c5bcb2', m1: '#262628',
+      translucent: false,
+    },
+    {
+      id: 'retro_purple', name: '复古紫',
+      body: '#5b5aa9', inner: '#4f4e99', stroke: '#414084', logo: '#e6e7f2',
+      dpad: '#e4e5ea', dpadHi: '#cfd1da', dpadTxt: '#6e7180',
+      abxy: { A: '#1ea87c', B: '#d9423a', X: '#e4e5ea', Y: '#e4e5ea' },
+      abxyTxtMap: { A: '#ffffff', B: '#ffffff', X: '#5b5e6b', Y: '#5b5e6b' },
+      small: '#e4e5ea', smallTxt: '#4f4e99', pill: '#e4e5ea', shoulder: '#d8d9e2', m1: '#f0c420',
+      translucent: false,
+    },
+    {
+      id: 'mint_choco', name: '薄荷巧克力',
+      body: '#c7efe0', inner: '#b5e5d4', stroke: '#8ecab6', logo: '#ffffff',
+      dpad: '#4e3a2f', dpadHi: '#685042', dpadTxt: '#d4c4b8',
+      abxy: { A: '#4e3a2f', B: '#4e3a2f', X: '#4e3a2f', Y: '#4e3a2f' }, abxyTxt: '#f2e6dc',
+      small: '#4e3a2f', smallTxt: '#f2e6dc', pill: '#4e3a2f', shoulder: '#4e3a2f', m1: '#4e3a2f',
+      translucent: false,
+    },
+    {
+      id: 'baby_blue', name: '婴儿蓝',
+      body: '#bddcf7', inner: '#add1f2', stroke: '#87b4df', logo: '#ffffff',
+      dpad: '#ffffff', dpadHi: '#e6eef7', dpadTxt: '#7ea2c9',
+      abxy: { A: '#ffffff', B: '#ffffff', X: '#ffffff', Y: '#ffffff' }, abxyTxt: '#6e94be',
+      small: '#ffffff', smallTxt: '#6e94be', pill: '#ffffff', shoulder: '#eaf3fc', m1: '#ffffff',
+      translucent: false,
+    },
+    {
+      id: 'cream_yellow', name: '奶黄色',
+      body: '#fbf0a4', inner: '#f4e68e', stroke: '#d8c96c', logo: '#ffffff',
+      dpad: '#bcd4f2', dpadHi: '#a4c2e8', dpadTxt: '#5d7ba3',
+      abxy: { A: '#f3ccd3', B: '#f3ccd3', X: '#f3ccd3', Y: '#f3ccd3' }, abxyTxt: '#8c5a65',
+      small: '#f5e487', smallTxt: '#8a7a32', pill: '#f5e487', shoulder: '#f5e487', m1: '#f5e487',
+      translucent: false,
+    },
+    {
+      id: 'lavender', name: '薰衣草紫',
+      body: '#cbc2f5', inner: '#bdb3ee', stroke: '#9c90d9', logo: '#ffffff',
+      dpad: '#f3f3f7', dpadHi: '#e1e1eb', dpadTxt: '#8b83b5',
+      abxy: { A: '#f3f3f7', B: '#f3f3f7', X: '#f3f3f7', Y: '#f3f3f7' }, abxyTxt: '#7e75ab',
+      small: '#f3f3f7', smallTxt: '#7e75ab', pill: '#f3f3f7', shoulder: '#ebeaf5', m1: '#f3f3f7',
+      translucent: false,
+    },
+    {
+      id: 'guava_green', name: '番石榴绿',
+      body: '#cbf29b', inner: '#bce985', stroke: '#97c95f', logo: '#ffffff',
+      dpad: '#f29cb5', dpadHi: '#e3839f', dpadTxt: '#ffffff',
+      abxy: { A: '#f29cb5', B: '#f29cb5', X: '#f29cb5', Y: '#f29cb5' }, abxyTxt: '#ffffff',
+      small: '#f29cb5', smallTxt: '#ffffff', pill: '#f29cb5', shoulder: '#f29cb5', m1: '#f29cb5',
+      translucent: false,
+    },
+    {
+      id: 'cloud_white', name: '云朵白',
+      body: '#f7f7f5', inner: '#ededeb', stroke: '#cfcfc9', logo: '#7a7c82',
+      dpad: '#e4e5e8', dpadHi: '#d2d4d9', dpadTxt: '#6e7078',
+      abxy: { A: '#e4e5e8', B: '#e4e5e8', X: '#e4e5e8', Y: '#e4e5e8' }, abxyTxt: '#5a5c63',
+      small: '#e4e5e8', smallTxt: '#5a5c63', pill: '#d8d9de', shoulder: '#e4e5e8', m1: '#d8d9de',
+      translucent: false,
+    },
+    {
+      id: 'trans_green', name: '透明绿',
+      body: '#2c8a56', inner: '#1f6a40', stroke: '#195433', logo: '#e6faee',
+      dpad: '#222428', dpadHi: '#373a40', dpadTxt: '#a8b0b8',
+      abxy: { A: '#222428', B: '#222428', X: '#222428', Y: '#222428' }, abxyTxt: '#d8e0e6',
+      small: '#222428', smallTxt: '#d8e0e6', pill: '#222428', shoulder: '#222428', m1: '#222428',
+      translucent: true, pcb: '#46c77d',
+    },
+    {
+      id: 'trans_purple', name: '透明紫',
+      body: '#6e4799', inner: '#513175', stroke: '#3c2259', logo: '#f3ebff',
+      dpad: '#222328', dpadHi: '#383a42', dpadTxt: '#b4b0be',
+      abxy: { A: '#222328', B: '#222328', X: '#222328', Y: '#222328' }, abxyTxt: '#e2ddf0',
+      small: '#222328', smallTxt: '#e2ddf0', pill: '#222328', shoulder: '#222328', m1: '#222328',
+      translucent: true, pcb: '#b382f0',
+    },
+  ];
+  const COLORWAY_MAP = Object.fromEntries(COLORWAYS.map(c => [c.id, c]));
+
+  // === 1. 硬件常量与 HID 映射表 ===
+  const SLOTS = [
+    { slot: 0,  gp: 1,   hint: 'A' },
+    { slot: 1,  gp: 2,   hint: 'B' },
+    { slot: 3,  gp: 3,   hint: 'X' },
+    { slot: 4,  gp: 4,   hint: 'Y' },
+    { slot: 6,  gp: 5,   hint: 'L' },
+    { slot: 7,  gp: 6,   hint: 'R' },
+    { slot: 8,  gp: 7,   hint: 'ZL' },
+    { slot: 9,  gp: 8,   hint: 'ZR' },
+    { slot: 10, gp: 93,  hint: '-' },
+    { slot: 11, gp: 94,  hint: '+' },
+    { slot: 12, gp: 17,  hint: 'HOME' },
+    { slot: 15, gp: 95,  hint: '截图' },
+    { slot: 16, gp: 14,  hint: '▲' },
+    { slot: 17, gp: 13,  hint: '▼' },
+    { slot: 18, gp: 16,  hint: '◀' },
+    { slot: 19, gp: 15,  hint: '▶' },
+    { slot: 23, gp: 103, hint: 'M1' },
+  ];
+  const SLOT_BY_ID = Object.fromEntries(SLOTS.map(s => [s.slot, s]));
+  const DPAD_SLOTS = [16, 17, 18, 19];
+  const DPAD_LAYOUTS = [
+    { key: 'h',  label: '横着拿',   map: { 16: 'up', 17: 'down', 18: 'left', 19: 'right' } },
+    { key: 'vu', label: '竖·键在上', map: { 16: 'right', 17: 'left', 18: 'up', 19: 'down' } },
+    { key: 'vd', label: '竖·键在下', map: { 16: 'left', 17: 'right', 18: 'down', 19: 'up' } },
+  ];
+  const DIR_GP = { up: 16, down: 17, left: 18, right: 19 };
+  const DIR_VEC = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
+  const DIR_CS = { up: 0x42, down: 0x43, left: 0x44, right: 0x45 };
+
+  const FACTORY_KB = {
+    0: [0x04,0,0], 1: [0x05,0,0], 3: [0x1B,0,0], 4: [0x1C,0,0],
+    6: [0x0F,0,0], 7: [0x15,0,0], 8: [0x00,0,4], 9: [0x28,0,0],
+    10: [0x2A,0,0], 11: [0x2C,0,0], 12: [0xE1,0,0], 15: [0xE0,0,0],
+    16: [0x52,0,0], 17: [0x51,0,0], 18: [0x50,0,0], 19: [0x4F,0,0], 23: [0x4C,0,0],
+  };
+  const FACTORY_CS = { 0: 0xCD, 1: 0xCD, 3: 0xB7, 4: 0xE2, 16: 0xE9, 17: 0xEA, 18: 0xB6, 19: 0xB5 };
+  const FACTORY_MOUSE = {
+    0: { but: 1, w: 0, x: 0, y: 0 }, 1: { but: 2, w: 0, x: 0, y: 0 },
+    3: { but: 0, w: 1, x: 0, y: 0 }, 4: { but: 0, w: -1, x: 0, y: 0 },
+    16: { but: 0, w: 0, x: 0, y: -3 }, 17: { but: 0, w: 0, x: 0, y: 3 },
+    18: { but: 0, w: 0, x: -3, y: 0 }, 19: { but: 0, w: 0, x: 3, y: 0 },
+  };
+
+  const KB_MODS = [
+    { bit: 0x01, name: 'LCtrl' }, { bit: 0x02, name: 'LShift' }, { bit: 0x04, name: 'LAlt' }, { bit: 0x08, name: 'LWin' },
+    { bit: 0x10, name: 'RCtrl' }, { bit: 0x20, name: 'RShift' }, { bit: 0x40, name: 'RAlt' }, { bit: 0x80, name: 'RWin' },
+  ];
+  const MOD_USAGE = { 0xE0: 'LCtrl', 0xE1: 'LShift', 0xE2: 'LAlt', 0xE3: 'LWin', 0xE4: 'RCtrl', 0xE5: 'RShift', 0xE6: 'RAlt', 0xE7: 'RWin' };
+  const KB_KEYS = [
+    [0x00, '无'],
+    ...[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((c, i) => [0x04 + i, c]),
+    ...[...'123456789'].map((c, i) => [0x1E + i, c]), [0x27, '0'],
+    [0x28, 'Enter'], [0x29, 'Esc'], [0x2A, 'Backspace'], [0x2B, 'Tab'], [0x2C, 'Space'], [0x39, 'CapsLock'],
+    [0x2D, '-'], [0x2E, '='], [0x2F, '['], [0x30, ']'], [0x31, '\\'],
+    [0x33, ';'], [0x34, "'"], [0x35, '`'], [0x36, ','], [0x37, '.'], [0x38, '/'],
+    ...Array.from({ length: 12 }, (_, i) => [0x3A + i, `F${i + 1}`]),
+    [0x46, 'PrtSc'], [0x47, 'ScrLk'], [0x48, 'Pause'],
+    [0x49, 'Insert'], [0x4A, 'Home'], [0x4B, 'PageUp'], [0x4C, 'Delete'], [0x4D, 'End'], [0x4E, 'PageDown'],
+    [0x4F, 'Right'], [0x50, 'Left'], [0x51, 'Down'], [0x52, 'Up'],
+    ...Object.entries(MOD_USAGE).map(([k, v]) => [Number(k), v]),
+  ];
+  const KB_NAME = Object.fromEntries(KB_KEYS);
+  const CODE_TO_HID = {
+    ...Object.fromEntries([...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((c, i) => [`Key${c}`, 0x04 + i])),
+    ...Object.fromEntries([...'123456789'].map((c, i) => [`Digit${c}`, 0x1E + i])), Digit0: 0x27,
+    Enter: 0x28, Escape: 0x29, Backspace: 0x2A, Tab: 0x2B, Space: 0x2C, CapsLock: 0x39,
+    Minus: 0x2D, Equal: 0x2E, BracketLeft: 0x2F, BracketRight: 0x30, Backslash: 0x31,
+    Semicolon: 0x33, Quote: 0x34, Backquote: 0x35, Comma: 0x36, Period: 0x37, Slash: 0x38,
+    ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`F${i + 1}`, 0x3A + i])),
+    Insert: 0x49, Home: 0x4A, PageUp: 0x4B, Delete: 0x4C, End: 0x4D, PageDown: 0x4E,
+    ArrowRight: 0x4F, ArrowLeft: 0x50, ArrowDown: 0x51, ArrowUp: 0x52,
+  };
+  const MOUSE_BUTS = [
+    { bit: 1, name: '左键' }, { bit: 2, name: '右键' }, { bit: 4, name: '中键' }, { bit: 8, name: '后退' }, { bit: 16, name: '前进' },
+  ];
+  const CS_GROUPS = [
+    { name: '播放控制', items: [[0x00,'无'],[0xCD,'播放/暂停'],[0xB0,'播放'],[0xB1,'暂停'],[0xB7,'停止'],[0xB6,'上一首'],[0xB5,'下一首'],[0xB4,'快退'],[0xB3,'快进']] },
+    { name: '音量与亮度', items: [[0xE9,'音量+'],[0xEA,'音量-'],[0xE2,'静音'],[0x6F,'亮度+'],[0x70,'亮度-']] },
+    { name: '方向与确认', items: [[0x42,'▲ 上'],[0x43,'▼ 下'],[0x44,'◀ 左'],[0x45,'▶ 右'],[0x41,'确认'],[0x46,'退出']] },
+    { name: '系统与浏览', items: [[0x30,'电源'],[0x32,'睡眠'],[0x40,'菜单'],[0x223,'主页'],[0x224,'返回'],[0x225,'前进'],[0x227,'刷新'],[0x221,'搜索']] },
+  ];
+  const CS_NAME = Object.fromEntries(CS_GROUPS.flatMap(g => g.items));
+
+  const fmtKb = e => {
+    if (!e) return '无';
+    const p = [];
+    for (const m of KB_MODS) if (e.fn & m.bit) p.push(m.name);
+    const [k0 = 0, k1 = 0] = e.kb || [0, 0, 0];
+    if (k0) p.push(KB_NAME[k0] || `0x${k0.toString(16)}`);
+    if (k1) p.push(KB_NAME[k1] || `0x${k1.toString(16)}`);
+    return p.length ? p.join('+') : '无';
+  };
+  const fmtGp = (s, t) => (t == null ? SLOT_BY_ID[s]?.hint : SLOT_BY_ID[t]?.hint) || `#${s}`;
+  const fmtMouse = m => {
+    if (!m) return '无';
+    const p = [];
+    for (const b of MOUSE_BUTS) if (m.but & b.bit) p.push(b.name);
+    if (m.w) p.push(m.w < 0 ? `滚上${Math.abs(m.w)}` : `滚下${m.w}`);
+    if (m.x) p.push(m.x < 0 ? `左${Math.abs(m.x)}` : `右${m.x}`);
+    if (m.y) p.push(m.y < 0 ? `上${Math.abs(m.y)}` : `下${m.y}`);
+    return p.length ? p.join(' ') : '无';
+  };
+  const fmtCs = c => c ? (CS_NAME[c] || `0x${c.toString(16)}`) : '无';
+
+  // === 1.5 字段边界锁（依据 V1协议实测与改键说明.md §3.2 / §3.5.1）===
+  // 超界的值固件不报错，而是「掩掉 / 回绕」后照存：but=255 回读成 31、x=300 回读成 44、
+  // x=128 回读成 -128。所以凡是进出本页的值都先锁到实测范围内，再拿去写入 / 比对。
+  //   kb[0] / kb[1] = HID Keyboard Usage：0（无）、0x04…0xA4（普通键）、0xE0…0xE7（修饰键 usage，出厂 HOME / 截图即此写法）
+  //   fn             = 8 位修饰键掩码 0x00…0xFF
+  //   but            = 5 位键位掩码 0…31（1 左 2 右 4 中 8 后退 16 前进），第 6 位以上固件不存
+  //   w / x / y      = 线上 int16，固件按 int8 存 -128…127，超界回绕
+  const HID_NONE = 0x00, HID_KEY_MIN = 0x04, HID_KEY_MAX = 0xA4, HID_MOD_MIN = 0xE0, HID_MOD_MAX = 0xE7;
+  const AXIS_MIN = -128, AXIS_MAX = 127;
+  const toInt = v => { const n = Number(v); return Number.isFinite(n) ? Math.trunc(n) : null; };
+  const lockHid = c => {
+    const n = toInt(c);
+    return n !== null && n >= 0 && n <= 0xFF &&
+      (n === HID_NONE || (n >= HID_KEY_MIN && n <= HID_KEY_MAX) || (n >= HID_MOD_MIN && n <= HID_MOD_MAX)) ? n : HID_NONE;
+  };
+  const lockFn = fn => { const n = toInt(fn); return n === null ? 0 : n & 0xFF; };
+  const lockBut = b => { const n = toInt(b); return n === null ? 0 : n & 0x1F; };
+  const lockAxis = v => { const n = toInt(v); return n === null ? 0 : Math.max(AXIS_MIN, Math.min(AXIS_MAX, n)); };
+  const lockKb = e => ({ fn: lockFn(e?.fn), kb: [lockHid(e?.kb?.[0]), lockHid(e?.kb?.[1]), 0] });
+  const lockMouse = m => ({ but: lockBut(m?.but), w: lockAxis(m?.w), x: lockAxis(m?.x), y: lockAxis(m?.y) });
+  const lockTable = (t, lock) => { const o = {}; for (const { slot } of SLOTS) o[slot] = lock(t?.[slot]); return o; };
+
+  // === 2. V1 MessagePack 编解码器 & B4|LEN|SEQ|0xCC 帧 ===
+  class U8 { constructor(v) { this.v = v & 0xFF; } }
+  class U16 { constructor(v) { this.v = v & 0xFFFF; } }
+  class I16 { constructor(v) { this.v = (v << 16) >> 16; } }
+  class Ext { constructor(t, d) { this.type = t; this.data = new Uint8Array(d); } }
+  const te = new TextEncoder(), td = new TextDecoder();
+
+  function encode(val) {
+    const out = [];
+    (function w(v) {
+      if (v == null) { out.push(0xC0); return; }
+      if (typeof v === 'boolean') { out.push(v ? 0xC3 : 0xC2); return; }
+      if (v instanceof U8) { out.push(0xCC, v.v & 0xFF); return; }
+      if (v instanceof U16) { out.push(0xCD, (v.v >> 8) & 0xFF, v.v & 0xFF); return; }
+      if (v instanceof I16) { const n = v.v < 0 ? 0x10000 + v.v : v.v; out.push(0xD1, (n >> 8) & 0xFF, n & 0xFF); return; }
+      if (v instanceof Ext) { out.push(0xC7, v.data.length & 0xFF, v.type & 0xFF); for (const b of v.data) out.push(b); return; }
+      if (typeof v === 'number') {
+        if (v >= 0 && v < 128) out.push(v);
+        else if (v >= 0 && v <= 0xFF) out.push(0xCC, v);
+        else if (v >= 0 && v <= 0xFFFF) out.push(0xCD, (v >> 8) & 0xFF, v & 0xFF);
+        else { const n = v < 0 ? 0x10000 + v : v; out.push(0xD1, (n >> 8) & 0xFF, n & 0xFF); }
+        return;
+      }
+      if (typeof v === 'string') {
+        const b = te.encode(v);
+        if (b.length < 32) out.push(0xA0 | b.length); else out.push(0xD9, b.length);
+        for (const x of b) out.push(x); return;
+      }
+      if (Array.isArray(v)) {
+        if (v.length < 16) out.push(0x90 | v.length); else out.push(0xDC, (v.length >> 8) & 0xFF, v.length & 0xFF);
+        for (const it of v) w(it); return;
+      }
+      const es = Object.entries(v);
+      if (es.length < 16) out.push(0x80 | es.length); else out.push(0xDE, (es.length >> 8) & 0xFF, es.length & 0xFF);
+      for (const [k, vv] of es) { w(k); w(vv); }
+    })(val);
+    return new Uint8Array(out);
+  }
+
+  function decode(bytes) {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    let pos = 0;
+    const readStr = l => { const s = td.decode(u8.subarray(pos, pos + l)); pos += l; return s; };
+    const readArr = l => { const a = []; for (let i = 0; i < l; i++) a.push(read()); return a; };
+    const readMap = l => { const o = {}; for (let i = 0; i < l; i++) { const k = read(); o[k] = read(); } return o; };
+    function read() {
+      const b = u8[pos++];
+      if (b <= 0x7F) return b;
+      if (b >= 0xE0) return b - 256;
+      if ((b & 0xF0) === 0x80) return readMap(b & 0x0F);
+      if ((b & 0xF0) === 0x90) return readArr(b & 0x0F);
+      if ((b & 0xE0) === 0xA0) return readStr(b & 0x1F);
+      if (b === 0xC0) return null;
+      if (b === 0xC2) return false;
+      if (b === 0xC3) return true;
+      if (b === 0xC7) { const l = u8[pos++], t = u8[pos++], d = u8.slice(pos, pos + l); pos += l; return new Ext(t, d); }
+      if (b === 0xCC) return u8[pos++];
+      if (b === 0xCD) { const v = dv.getUint16(pos); pos += 2; return v; }
+      if (b === 0xCE) { const v = dv.getUint32(pos); pos += 4; return v; }
+      if (b === 0xD0) return dv.getInt8(pos++);
+      if (b === 0xD1) { const v = dv.getInt16(pos); pos += 2; return v; }
+      if (b === 0xD2) { const v = dv.getInt32(pos); pos += 4; return v; }
+      if (b === 0xD9) return readStr(u8[pos++]);
+      if (b === 0xDC) { const l = dv.getUint16(pos); pos += 2; return readArr(l); }
+      if (b === 0xDE) { const l = dv.getUint16(pos); pos += 2; return readMap(l); }
+      throw new Error('Bad MsgPack 0x' + b.toString(16));
+    }
+    return read();
+  }
+
+  const toHex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+  const fromHex = h => {
+    const c = h.replace(/\s+/g, ''), o = new Uint8Array(c.length / 2);
+    for (let i = 0; i < o.length; i++) o[i] = parseInt(c.slice(i * 2, i * 2 + 2), 16);
+    return o;
+  };
+  function buildFrames(payload, chunk = 16) {
+    const total = Math.max(1, Math.ceil(payload.length / chunk)), out = [];
+    for (let i = 0; i < total; i++) {
+      const s = payload.subarray(i * chunk, (i + 1) * chunk);
+      const f = new Uint8Array(4 + s.length);
+      f[0] = 0xB4; f[1] = f.length; f[2] = (i === 0 ? 0x80 : 0) | ((total - i) & 0x7F); f[3] = 0xCC;
+      f.set(s, 4); out.push(f);
+    }
+    return out;
+  }
+  class Assembler {
+    constructor() { this.c = []; this.e = 0; }
+    feed(f) {
+      const u = f instanceof Uint8Array ? f : new Uint8Array(f);
+      if (u.length < 4 || u[0] !== 0xB4 || u[1] !== u.length || u[3] !== 0xCC) return null;
+      const first = (u[2] & 0x80) !== 0, rem = u[2] & 0x7F;
+      if (first) { this.c = []; this.e = rem; } else if (rem !== this.e) { this.c = []; this.e = 0; return null; }
+      this.c.push(u.subarray(4)); this.e = rem - 1;
+      if (rem === 1) {
+        const m = new Uint8Array(this.c.reduce((a, b) => a + b.length, 0));
+        let off = 0; for (const x of this.c) { m.set(x, off); off += x.length; }
+        this.c = []; this.e = 0; return m;
+      }
+      return null;
+    }
+  }
+
+  const V1 = {
+    get: cmd => encode({ cmd, key: 'all' }),
+    // 键盘 / 鼠标 / 媒体三张表必须全量 17 条（含全 0 的槽位）：固件按「合并」处理（set_cs 实测），
+    // 漏发的槽位会保留旧值，所以清空的映射也必须显式写成 0 才删得掉。键盘 / 鼠标写入前先过边界锁。
+    setKb: kb => encode({ cmd: 'set_kb', map: SLOTS.map(({ slot }) => { const e = lockKb(kb[slot]); return { key: new U8(slot), fn: new U8(e.fn), kb: new Ext(0, [...e.kb]) }; }) }),
+    setGp: gp => encode({ cmd: 'set_gp', map: SLOTS.map(({ slot }) => ({ key: new U8(slot), gp: new U8(gp[slot] ?? slot) })) }),
+    setMouse: ms => encode({ cmd: 'set_mouse', map: SLOTS.map(({ slot }) => { const m = lockMouse(ms[slot]); return { key: new U8(slot), but: new U8(m.but), w: new I16(m.w), x: new I16(m.x), y: new I16(m.y) }; }) }),
+    setCs: cs => encode({ cmd: 'set_cs', map: SLOTS.map(({ slot }) => ({ key: new U16(slot), cs: new U16(cs[slot] || 0) })) }),
+    setSleep: sl => encode({ cmd: 'set_sleep', map: [{ discon: new U8(sl.discon ?? 5), con: new U8(sl.con ?? 10) }] }),
+    setRestore: () => encode({ cmd: 'set_restore' }),
+    parseKb: msg => { const o = {}; for (const { slot } of SLOTS) o[slot] = { fn: 0, kb: [0,0,0] }; for (const it of msg?.map || []) { const d = it.kb instanceof Ext ? Array.from(it.kb.data) : [0,0,0]; o[it.key] = lockKb({ fn: it.fn || 0, kb: [d[0]||0, d[1]||0, 0] }); } return o; },
+    parseGp: msg => { const o = {}; for (const { slot } of SLOTS) o[slot] = slot; for (const it of msg?.map || []) o[it.key] = it.gp; return o; },
+    parseMouse: msg => { const o = {}; for (const { slot } of SLOTS) o[slot] = { but:0, w:0, x:0, y:0 }; for (const it of msg?.map || []) o[it.key] = lockMouse({ but: it.but||0, w: it.w||0, x: it.x||0, y: it.y||0 }); return o; },
+    parseCs: msg => { const o = {}; for (const { slot } of SLOTS) o[slot] = 0; for (const it of msg?.map || []) o[it.key] = it.cs || 0; return o; },
+    parseSleep: msg => ({ discon: msg?.map?.[0]?.discon ?? 5, con: msg?.map?.[0]?.con ?? 10 }),
+  };
+
+  // === 3. 传输通道：本地桥 / Web Bluetooth / 模拟手柄 ===
+
+  class BridgeTransport {
+    constructor() { this.mode = 'bridge'; this.connected = false; this.info = null; this._timer = null; }
+    async probe() {
+      try {
+        const r = await fetch('/api/status', { cache: 'no-store' });
+        if (!r.ok) return null;
+        const d = await r.json();
+        return d && d.bridge ? d : null;
+      } catch { return null; }
+    }
+    async connect(waitSec = 10) {
+      const r = await fetch('/api/connect', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ wait: waitSec })
+      });
+      const d = await r.json();
+      if (!d.ok && !d.connected) throw new Error(d.error || '本地桥连接失败');
+      this.connected = !!d.connected; this.info = d; return d;
+    }
+    async send(bytes, { nowait = false, timeout = 5.0, expectCmd } = {}) {
+      const body = { hex: toHex(bytes), timeout, nowait };
+      if (expectCmd) body.cmd = expectCmd;
+      const r = await fetch('/api/send', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const d = await r.json();
+      if (d.disconnected) { this.connected = false; throw new Error(d.error || '蓝牙链路已断开'); }
+      if (d.error) throw new Error(d.error);
+      if (nowait) return null;
+      if (d.timeout) throw new Error('固件响应超时');
+      return fromHex(d.payload);
+    }
+    async disconnect() {
+      this.stopWatch();
+      await fetch('/api/close', { method: 'POST' });
+      this.connected = false;
+    }
+    startWatch(cb) {
+      this.stopWatch();
+      this._timer = setInterval(async () => { const st = await this.probe(); if (st) cb(st); }, 2000);
+    }
+    stopWatch() { if (this._timer) { clearInterval(this._timer); this._timer = null; } }
+  }
+
+
+  class WebBleTransport {
+    constructor() { this.mode = 'webble'; this.connected = false; this.asm = new Assembler(); this._pend = null; this.info = null; }
+    async connect(acceptAll = false) {
+      if (!navigator.bluetooth) throw new Error('当前浏览器不支持 Web Bluetooth');
+      const opts = acceptAll
+        ? { acceptAllDevices: true, optionalServices: [0xAE40, 0x180F] }
+        : { filters: [{ namePrefix: 'IINE-' }, { namePrefix: 'IINE_' }, { namePrefix: 'IG05' }, { services: [0xAE40] }], optionalServices: [0xAE40, 0x180F] };
+      this.device = await navigator.bluetooth.requestDevice(opts);
+      const srv = await this.device.gatt.connect();
+      const svc = await srv.getPrimaryService(0xAE40);
+      this.wr = await svc.getCharacteristic(0xAE41);
+      this.nt = await svc.getCharacteristic(0xAE42);
+      await this.nt.startNotifications();
+      this.nt.addEventListener('characteristicvaluechanged', e => {
+        const msg = this.asm.feed(new Uint8Array(e.target.value.buffer));
+        if (msg && this._pend) { const fn = this._pend; this._pend = null; fn(msg); }
+      });
+      let bat = null;
+      try { const bs = await srv.getPrimaryService(0x180F); const bc = await bs.getCharacteristic(0x2A19); bat = (await bc.readValue()).getUint8(0); } catch {}
+      this.connected = true;
+      this.info = { name: this.device.name || 'IINE BLE', battery: bat, chunk: 16 };
+      return this.info;
+    }
+    async send(bytes, { nowait = false, timeout = 5 } = {}) {
+      const frames = buildFrames(bytes, 16);
+      const p = nowait ? null : new Promise((res, rej) => {
+        const tid = setTimeout(() => { this._pend = null; rej(new Error('BLE 响应超时')); }, timeout * 1000);
+        this._pend = m => { clearTimeout(tid); res(m); };
+      });
+      for (const f of frames) await this.wr.writeValueWithoutResponse(f);
+      return p ? await p : null;
+    }
+    async disconnect() { if (this.device?.gatt?.connected) this.device.gatt.disconnect(); this.connected = false; }
+  }
+
+  function makeFactory() {
+    const kb = {}, gp = {}, mouse = {}, cs = {};
+    for (const { slot } of SLOTS) {
+      const f = FACTORY_KB[slot] || [0,0,0];
+      kb[slot] = { fn: f[2], kb: [f[0], f[1], 0] };
+      gp[slot] = slot;
+      mouse[slot] = { ...(FACTORY_MOUSE[slot] || { but:0, w:0, x:0, y:0 }) };
+      cs[slot] = FACTORY_CS[slot] || 0;
+    }
+    return { kb, gp, mouse, cs, sleep: { discon: 5, con: 10 } };
+  }
+
+  class DemoTransport {
+    constructor() { this.mode = 'demo'; this.connected = false; this.fw = makeFactory(); this.info = { name: 'Ananke 2 (模拟)', battery: 92, chunk: 41 }; }
+    async connect() { this.connected = true; return this.info; }
+    async send(bytes, { nowait = false } = {}) {
+      const req = decode(bytes);
+      await new Promise(r => setTimeout(r, nowait ? 50 : 35));
+      if (req.cmd === 'get_info') return encode({ cmd: 'ret_info', mode_name: 'ig05', version: 4096 });
+      if (req.cmd === 'get_kb') return encode({ cmd: 'ret_kb', map: SLOTS.map(({ slot }) => ({ key: new U8(slot), fn: new U8(this.fw.kb[slot].fn), kb: new Ext(0, this.fw.kb[slot].kb) })) });
+      if (req.cmd === 'get_gp') return encode({ cmd: 'ret_gp', map: SLOTS.map(({ slot }) => ({ key: new U8(slot), gp: new U8(this.fw.gp[slot]), times: 0 })) });
+      if (req.cmd === 'get_mouse') return encode({ cmd: 'ret_mouse', map: SLOTS.filter(({ slot }) => { const m = this.fw.mouse[slot]; return m.but||m.w||m.x||m.y; }).map(({ slot }) => ({ key: new U8(slot), but: new U8(this.fw.mouse[slot].but), w: new I16(this.fw.mouse[slot].w), x: new I16(this.fw.mouse[slot].x), y: new I16(this.fw.mouse[slot].y) })) });
+      if (req.cmd === 'get_cs') return encode({ cmd: 'ret_cs', map: SLOTS.filter(({ slot }) => this.fw.cs[slot]).map(({ slot }) => ({ key: new U16(slot), cs: new U16(this.fw.cs[slot]) })) });
+      if (req.cmd === 'get_sleep') return encode({ cmd: 'ret_sleep', map: [this.fw.sleep] });
+      if (req.cmd === 'set_kb') { for (const it of req.map||[]) { const d = it.kb instanceof Ext ? Array.from(it.kb.data) : [0,0,0]; this.fw.kb[it.key] = { fn: it.fn||0, kb: [d[0]||0, d[1]||0, 0] }; } }
+      if (req.cmd === 'set_gp') { for (const it of req.map||[]) this.fw.gp[it.key] = it.gp; }
+      if (req.cmd === 'set_mouse') { for (const { slot } of SLOTS) this.fw.mouse[slot] = { but:0, w:0, x:0, y:0 }; for (const it of req.map||[]) this.fw.mouse[it.key] = { but:it.but||0, w:it.w||0, x:it.x||0, y:it.y||0 }; }
+      if (req.cmd === 'set_cs') { for (const { slot } of SLOTS) this.fw.cs[slot] = 0; for (const it of req.map||[]) this.fw.cs[it.key] = it.cs||0; }
+      if (req.cmd === 'set_sleep' && req.map?.[0]) this.fw.sleep = { discon: req.map[0].discon, con: req.map[0].con };
+      if (req.cmd === 'set_restore') this.fw = makeFactory();
+      return null;
+    }
+    async disconnect() { this.connected = false; }
+  }
+
+  // === 4. 单文件响应式状态机 ===
+  const clone = o => JSON.parse(JSON.stringify(o));
+  const initData = makeFactory();
+  const state = {
+    baseline: clone(initData),
+    draft: clone(initData),
+    undo: [], redo: [],
+    tab: 'kb',
+    selectedSlot: null,
+    gpMode: 'assign',
+    swapWait: null,
+    recording: false,
+    colorway: (() => { try { return localStorage.getItem('iine_retro_cw') || 'retro_purple'; } catch { return 'retro_purple'; } })(),
+    theme: (() => { try { return localStorage.getItem('iine_retro_theme') || 'light'; } catch { return 'light'; } })(),
+    transport: null,
+    devInfo: null,
+    fwInfo: null,
+    diff: { open: false, running: false, logs: [], done: false },
+    confirmRestore: false,
+    toast: '',
+  };
+  if (!COLORWAY_MAP[state.colorway]) state.colorway = 'retro_purple';
+  document.documentElement.dataset.theme = state.theme;
+
+  const bridgeTr = new BridgeTransport();
+  const bleTr = new WebBleTransport();
+  const demoTr = new DemoTransport();
+
+  let toastTid = null;
+  function notify(msg) {
+    state.toast = msg;
+    const el = document.getElementById('toast-el');
+    if (el) {
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTid);
+      toastTid = setTimeout(() => el.classList.remove('show'), 2500);
+    }
+  }
+
+  function mutate(fn) {
+    state.undo.push(clone(state.draft));
+    if (state.undo.length > 35) state.undo.shift();
+    state.redo = [];
+    fn(state.draft);
+    render();
+  }
+
+  // 导入的 JSON 不可信：只收 17 个槽位，键盘 / 鼠标两张表过一遍边界锁
+  function normalizeImport(c) {
+    return {
+      kb: lockTable(c.kb, lockKb), gp: clone(c.gp),
+      mouse: lockTable(c.mouse, lockMouse), cs: clone(c.cs),
+      sleep: c.sleep || { discon: 5, con: 10 },
+    };
+  }
+
+  function isSlotDirty(tab, slot) {
+    if (tab === 'kb') return JSON.stringify(state.draft.kb[slot]) !== JSON.stringify(state.baseline.kb[slot]);
+    if (tab === 'pad') return state.draft.gp[slot] !== state.baseline.gp[slot];
+    if (tab === 'mouse') return JSON.stringify(state.draft.mouse[slot]) !== JSON.stringify(state.baseline.mouse[slot]);
+    if (tab === 'media') return state.draft.cs[slot] !== state.baseline.cs[slot];
+    return false;
+  }
+
+  function dirtyTables() {
+    const d = [];
+    if (JSON.stringify(state.draft.kb) !== JSON.stringify(state.baseline.kb)) d.push('kb');
+    if (JSON.stringify(state.draft.gp) !== JSON.stringify(state.baseline.gp)) d.push('gp');
+    if (JSON.stringify(state.draft.mouse) !== JSON.stringify(state.baseline.mouse)) d.push('mouse');
+    if (JSON.stringify(state.draft.cs) !== JSON.stringify(state.baseline.cs)) d.push('cs');
+    if (state.draft.sleep.con !== state.baseline.sleep.con) d.push('sleep');
+    return d;
+  }
+
+  function computeDiff() {
+    const rows = [];
+    for (const { slot, hint } of SLOTS) {
+      if (isSlotDirty('kb', slot)) rows.push({ t: '键盘', k: hint, a: fmtKb(state.baseline.kb[slot]), b: fmtKb(state.draft.kb[slot]) });
+      if (isSlotDirty('pad', slot)) rows.push({ t: '手柄', k: hint, a: fmtGp(slot, state.baseline.gp[slot]), b: fmtGp(slot, state.draft.gp[slot]) });
+      if (isSlotDirty('mouse', slot)) rows.push({ t: '鼠标', k: hint, a: fmtMouse(state.baseline.mouse[slot]), b: fmtMouse(state.draft.mouse[slot]) });
+      if (isSlotDirty('media', slot)) rows.push({ t: '媒体', k: hint, a: fmtCs(state.baseline.cs[slot]), b: fmtCs(state.draft.cs[slot]) });
+    }
+    if (state.draft.sleep.con !== state.baseline.sleep.con) {
+      rows.push({ t: '休眠', k: '自动关机', a: state.baseline.sleep.con ? `${state.baseline.sleep.con}分钟` : '永不', b: state.draft.sleep.con ? `${state.draft.sleep.con}分钟` : '永不' });
+    }
+    return rows;
+  }
+
+  async function syncBaseline(tr) {
+    state.fwInfo = decode(await tr.send(V1.get('get_info'), { expectCmd: 'ret_info' }));
+    const gp = V1.parseGp(decode(await tr.send(V1.get('get_gp'), { expectCmd: 'ret_gp' })));
+    const kb = V1.parseKb(decode(await tr.send(V1.get('get_kb'), { expectCmd: 'ret_kb' })));
+    const mouse = V1.parseMouse(decode(await tr.send(V1.get('get_mouse'), { expectCmd: 'ret_mouse' })));
+    const cs = V1.parseCs(decode(await tr.send(V1.get('get_cs'), { expectCmd: 'ret_cs' })));
+    const sleep = V1.parseSleep(decode(await tr.send(V1.get('get_sleep'), { expectCmd: 'ret_sleep' })));
+    state.baseline = { gp, kb, mouse, cs, sleep };
+    state.draft = clone(state.baseline);
+    state.undo = []; state.redo = [];
+  }
+
+  async function connectTo(kind) {
+    try {
+      if (state.transport) await state.transport.disconnect();
+      const tr = kind === 'bridge' && !IS_PREVIEW ? bridgeTr : kind === 'ble' ? bleTr : demoTr;
+      state.devInfo = await tr.connect();
+      state.transport = tr;
+      await syncBaseline(tr);
+      notify(`已连接：${state.devInfo.name}`);
+      render();
+    } catch (e) {
+      notify(`连接失败：${e.message}`);
+    }
+  }
+
+  async function commitWrite() {
+    if (!state.transport) return;
+    const dirty = dirtyTables();
+    if (!dirty.length) return;
+    const t0 = performance.now();
+    state.diff.running = true;
+    state.diff.logs = [{ text: `待写入表：${dirty.join(', ')}` }];
+    render();
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    try {
+      for (const tbl of dirty) {
+        const p = tbl === 'kb' ? V1.setKb(state.draft.kb)
+          : tbl === 'gp' ? V1.setGp(state.draft.gp)
+          : tbl === 'mouse' ? V1.setMouse(state.draft.mouse)
+          : tbl === 'cs' ? V1.setCs(state.draft.cs)
+          : V1.setSleep(state.draft.sleep);
+        state.diff.logs.push({ text: `→ 写入 set_${tbl} (${p.length}B)` });
+        render();
+        await state.transport.send(p, { nowait: true });
+        await wait(60);
+      }
+      state.diff.logs.push({ text: '等待固件落盘 (420ms) 并回读校验…' });
+      render();
+      await wait(420);
+      const fresh = clone(state.baseline);
+      for (const tbl of dirty) {
+        const r = decode(await state.transport.send(V1.get(`get_${tbl}`), { expectCmd: `ret_${tbl}` }));
+        if (tbl === 'kb') fresh.kb = V1.parseKb(r);
+        else if (tbl === 'gp') fresh.gp = V1.parseGp(r);
+        else if (tbl === 'mouse') fresh.mouse = V1.parseMouse(r);
+        else if (tbl === 'cs') fresh.cs = V1.parseCs(r);
+        else if (tbl === 'sleep') fresh.sleep = V1.parseSleep(r);
+        const ok = JSON.stringify(fresh[tbl]) === JSON.stringify(state.draft[tbl]);
+        state.diff.logs.push({ text: `${ok ? '✓' : '✗'} get_${tbl} ${ok ? '校验一致' : '存在差异'}`, ok });
+        render();
+      }
+      state.baseline = fresh; state.draft = clone(fresh); state.undo = []; state.redo = [];
+      state.diff.done = true;
+      const ms = Math.round(performance.now() - t0);
+      state.diff.logs.push({ text: `提交完成，总耗时 ${ms} ms`, ok: true });
+      notify(`写入校验完成 (${ms} ms)`);
+    } catch (e) {
+      state.diff.logs.push({ text: `写入异常：${e.message}`, ok: false });
+    } finally {
+      state.diff.running = false;
+      render();
+    }
+  }
+
+  // === 5. 17 键复古矢量手柄 SVG（实时跟随 10 款官方配色） ===
+  const POS = {
+    8:  { bx: 206, by: 88,  tx: 78,  ty: 30,  kind: 'sh', w: 58, h: 16 },
+    6:  { bx: 278, by: 88,  tx: 192, ty: 30,  kind: 'sh', w: 60, h: 16 },
+    10: { bx: 344, by: 162, tx: 314, ty: 30,  kind: 'sm' },
+    11: { bx: 416, by: 162, tx: 446, ty: 30,  kind: 'sm' },
+    7:  { bx: 482, by: 88,  tx: 568, ty: 30,  kind: 'sh', w: 60, h: 16 },
+    9:  { bx: 554, by: 88,  tx: 682, ty: 30,  kind: 'sh', w: 58, h: 16 },
+
+    16: { bx: 248, by: 184, tx: 76,  ty: 136, kind: 'dp' },
+    18: { bx: 216, by: 216, tx: 76,  ty: 208, kind: 'dp' },
+    19: { bx: 280, by: 216, tx: 76,  ty: 280, kind: 'dp' },
+
+    23: { bx: 186, by: 290, tx: 80,  ty: 372, kind: 'm1' },
+    17: { bx: 248, by: 248, tx: 214, ty: 372, kind: 'dp' },
+    15: { bx: 350, by: 276, tx: 348, ty: 372, kind: 'pl' },
+    12: { bx: 410, by: 276, tx: 492, ty: 372, kind: 'pl' },
+    1:  { bx: 512, by: 252, tx: 644, ty: 372, kind: 'fc' },
+
+    3:  { bx: 512, by: 180, tx: 682, ty: 136, kind: 'fc' },
+    4:  { bx: 476, by: 216, tx: 682, ty: 208, kind: 'fc' },
+    0:  { bx: 548, by: 216, tx: 682, ty: 280, kind: 'fc' },
+  };
+
+  const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+  function labelFor(slot) {
+    const t = state.tab === 'other' ? 'kb' : state.tab;
+    if (t === 'kb') return fmtKb(state.draft.kb[slot]);
+    if (t === 'pad') return fmtGp(slot, state.draft.gp[slot]);
+    if (t === 'mouse') return fmtMouse(state.draft.mouse[slot]);
+    return fmtCs(state.draft.cs[slot]);
+  }
+
+  function renderRetroSvg() {
+    const cw = COLORWAY_MAP[state.colorway] || COLORWAYS[0];
+    const tab = state.tab === 'other' ? 'kb' : state.tab;
+    const nodes = SLOTS.map(({ slot, hint }) => {
+      const p = POS[slot];
+      const val = labelFor(slot);
+      const shortVal = val.length > 9 ? val.slice(0, 8) + '…' : val;
+      const sel = state.selectedSlot === slot;
+      const dirty = isSlotDirty(tab, slot);
+      const swap = state.swapWait === slot;
+      const cls = ['r-slot', sel ? 'selected' : '', dirty ? 'dirty' : '', swap ? 'swap-wait' : ''].filter(Boolean).join(' ');
+      const tagW = Math.max(82, Math.min(122, (hint.length * 1.4 + shortVal.length) * 7.2 + 28));
+      const tx = Math.max(tagW / 2 + 8, Math.min(752 - tagW / 2, p.tx));
+
+      let shape = '';
+      if (p.kind === 'sh') {
+        const x = p.bx - p.w / 2, y = p.by - p.h / 2;
+        shape = `<rect class="r-shape" x="${x}" y="${y}" width="${p.w}" height="${p.h}" rx="7" fill="${cw.shoulder}" stroke="${cw.stroke}" stroke-width="1" />
+                 <rect class="r-ring" x="${x-3}" y="${y-3}" width="${p.w+6}" height="${p.h+6}" rx="9" />`;
+      } else if (p.kind === 'fc') {
+        const fill = cw.abxy[hint] || '#a8416e';
+        const txt = (cw.abxyTxtMap && cw.abxyTxtMap[hint]) || cw.abxyTxt || '#ffffff';
+        shape = `<circle class="r-shape" cx="${p.bx}" cy="${p.by}" r="17" fill="${fill}" stroke="rgba(0,0,0,0.12)" stroke-width="1" />
+                 <circle cx="${p.bx-4}" cy="${p.by-5}" r="4" fill="#ffffff" opacity="0.2" pointer-events="none" />
+                 <circle class="r-ring" cx="${p.bx}" cy="${p.by}" r="20.5" />
+                 <text x="${p.bx}" y="${p.by+1}" text-anchor="middle" dominant-baseline="central" fill="${txt}" font-size="11.5" font-weight="700" pointer-events="none">${esc(hint)}</text>`;
+      } else if (p.kind === 'dp') {
+        shape = `<rect class="r-shape" x="${p.bx-14}" y="${p.by-14}" width="28" height="28" rx="6" fill="${cw.dpad}" />
+                 <rect class="r-ring" x="${p.bx-17}" y="${p.by-17}" width="34" height="34" rx="8" />
+                 <text x="${p.bx}" y="${p.by+1}" text-anchor="middle" dominant-baseline="central" fill="${cw.dpadTxt}" font-size="10" pointer-events="none">${esc(hint)}</text>`;
+      } else if (p.kind === 'sm') {
+        shape = `<circle class="r-shape" cx="${p.bx}" cy="${p.by}" r="10.5" fill="${cw.small}" stroke="rgba(0,0,0,0.14)" stroke-width="1" />
+                 <circle class="r-ring" cx="${p.bx}" cy="${p.by}" r="13.5" />
+                 <text x="${p.bx}" y="${p.by+1}" text-anchor="middle" dominant-baseline="central" fill="${cw.smallTxt}" font-size="11" font-weight="700" pointer-events="none">${esc(hint)}</text>`;
+      } else if (p.kind === 'pl') {
+        shape = `<rect class="r-shape" x="${p.bx-17}" y="${p.by-8}" width="34" height="16" rx="8" fill="${cw.pill}" stroke="rgba(0,0,0,0.14)" stroke-width="1" transform="rotate(-24 ${p.bx} ${p.by})" />
+                 <rect class="r-ring" x="${p.bx-20}" y="${p.by-11}" width="40" height="22" rx="10" transform="rotate(-24 ${p.bx} ${p.by})" />`;
+      } else {
+        shape = `<polygon class="r-shape" points="${p.bx-11},${p.by+10} ${p.bx+12},${p.by+10} ${p.bx-11},${p.by-12}" fill="${cw.m1}" stroke="rgba(0,0,0,0.16)" stroke-width="1" />
+                 <circle class="r-ring" cx="${p.bx-2}" cy="${p.by+2}" r="15" />`;
+      }
+
+      return `
+        <g class="${cls}" data-slot="${slot}">
+          <line class="r-wire" x1="${p.bx}" y1="${p.by}" x2="${tx}" y2="${p.ty}" />
+          ${shape}
+          <rect class="r-tag-bg" x="${tx - tagW/2}" y="${p.ty - 13}" width="${tagW}" height="26" rx="13" />
+          <text class="r-tag-k" x="${tx - tagW/2 + 10}" y="${p.ty + 1}" dominant-baseline="central">${esc(hint)}</text>
+          <text class="r-tag-v" x="${tx + tagW/2 - 10}" y="${p.ty + 1}" text-anchor="end" dominant-baseline="central">${esc(shortVal)}</text>
+        </g>
+      `;
+    }).join('');
+
+    // 透明绿 / 透明紫专属内部 PCB 隐约走线层
+    const pcbLayer = cw.translucent ? `
+      <g opacity="0.28" stroke="${cw.pcb}" stroke-width="1.5" fill="none">
+        <rect x="294" y="128" width="172" height="122" rx="10" stroke-dasharray="4 3" />
+        <rect x="352" y="176" width="56" height="44" rx="5" fill="${cw.inner}" />
+        <path d="M 248 168 L 248 140 L 352 140 M 408 198 L 460 198 M 352 212 L 308 212 L 308 264 M 408 220 L 444 220 L 444 268" />
+        <circle cx="312" cy="146" r="4" /><circle cx="448" cy="146" r="4" /><circle cx="290" cy="282" r="4" />
+      </g>
+    ` : '';
+
+    return `
+      <svg class="retro-svg" viewBox="0 0 760 404" xmlns="http://www.w3.org/2000/svg">
+        <!-- 复古掌机圆角外壳（右下角经典大圆弧） -->
+        <path d="M 184 100 L 576 100 Q 604 100 604 128 L 604 252 Q 604 322 534 322 L 184 322 Q 156 322 156 294 L 156 128 Q 156 100 184 100 Z"
+              fill="${cw.body}" fill-opacity="${cw.translucent ? '0.88' : '1'}" stroke="${cw.stroke}" stroke-width="2.2" />
+        <path d="M 192 112 L 568 112 Q 590 112 590 134 L 590 250 Q 590 308 532 308 L 192 308 Q 170 308 170 286 L 170 134 Q 170 112 192 112 Z"
+              fill="${cw.inner}" opacity="${cw.translucent ? '0.45' : '0.52'}" />
+        ${pcbLayer}
+        <!-- 十字键底座与中心凹点 -->
+        <rect x="232" y="168" width="32" height="96" rx="7" fill="${cw.dpad}" />
+        <rect x="200" y="200" width="96" height="32" rx="7" fill="${cw.dpad}" />
+        <circle cx="248" cy="216" r="9" fill="${cw.dpadHi}" />
+        <!-- 经典斜纹扬声器格栅 -->
+        <g stroke="${cw.stroke}" stroke-width="3.2" stroke-linecap="round" opacity="0.85">
+          <line x1="532" y1="294" x2="554" y2="272" />
+          <line x1="546" y1="298" x2="568" y2="276" />
+          <line x1="560" y1="298" x2="578" y2="280" />
+        </g>
+        <!-- 品牌丝印与微光指示灯 -->
+        <text x="380" y="208" text-anchor="middle" fill="${cw.logo}" font-size="15" font-weight="800" letter-spacing="2.5">IINE</text>
+        <text x="380" y="224" text-anchor="middle" fill="${cw.logo}" font-size="9.5" font-weight="600" letter-spacing="1.6" opacity="0.82">ANANKE GEN 2</text>
+        <circle cx="380" cy="134" r="3.8" fill="${state.transport?.connected ? '#22c55e' : cw.stroke}" />
+        ${nodes}
+      </svg>
+    `;
+  }
+
+  function renderPopover() {
+    if (state.tab === 'other' || state.selectedSlot === null) return '';
+    const slot = state.selectedSlot;
+    const meta = SLOT_BY_ID[slot];
+    const p = POS[slot];
+    const sideLeft = p.bx > 380;
+
+    let body = '';
+    if (state.tab === 'kb') {
+      const e = state.draft.kb[slot] || { fn: 0, kb: [0,0,0] };
+      const [k0 = 0, k1 = 0] = e.kb;
+      const opts = sel => KB_KEYS.map(([c, n]) => `<option value="${c}" ${c === sel ? 'selected' : ''}>${esc(n)}</option>`).join('');
+      body = `
+        <div class="rec-pad ${state.recording ? 'active' : ''}" id="pop-rec">
+          <div style="font-weight:700;font-size:12.5px">${state.recording ? '正在监听… 请按下任意组合键' : '点击录制键盘快捷键'}</div>
+          <div style="font-size:11px;color:var(--text-muted);margin-top:2px">当前：${esc(fmtKb(e))}</div>
+        </div>
+        <div class="mod-grid">
+          ${KB_MODS.map(m => `<button type="button" class="mod-pill ${(e.fn & m.bit) ? 'active' : ''}" data-mod="${m.bit}">${m.name}</button>`).join('')}
+        </div>
+        <div class="sel-row">
+          <select id="pop-k0">${opts(k0)}</select>
+          <select id="pop-k1">${opts(k1)}</select>
+        </div>
+      `;
+    } else if (state.tab === 'pad') {
+      const cur = state.draft.gp[slot] ?? slot;
+      body = `
+        <div style="font-size:12px;color:var(--text-2)">
+          ${state.gpMode === 'swap' ? '交换模式：在手柄上再点另一个键即可互换。' : `当前输出：${esc(fmtGp(slot, cur))}`}
+        </div>
+        <div class="gp-grid">
+          ${SLOTS.map(s => `<button type="button" class="btn ${s.slot === cur ? 'btn-accent' : ''}" style="justify-content:center;padding:5px 4px" data-gp="${s.slot}">${esc(s.hint)}</button>`).join('')}
+        </div>
+      `;
+    } else if (state.tab === 'mouse') {
+      const m = state.draft.mouse[slot] || { but:0, w:0, x:0, y:0 };
+      body = `
+        <div class="chip-wrap">
+          ${MOUSE_BUTS.map(b => `<button type="button" class="btn btn-chip ${(m.but & b.bit) ? 'active' : ''}" data-mbut="${b.bit}">${b.name}</button>`).join('')}
+        </div>
+        <div class="range-line"><span>滚轮 w</span><input type="range" id="pop-mw" min="-10" max="10" value="${m.w}" /><span class="mono">${m.w}</span></div>
+        <div class="range-line"><span>水平 x</span><input type="range" id="pop-mx" min="-48" max="48" value="${m.x}" /><span class="mono">${m.x}</span></div>
+        <div class="range-line"><span>垂直 y</span><input type="range" id="pop-my" min="-48" max="48" value="${m.y}" /><span class="mono">${m.y}</span></div>
+      `;
+    } else if (state.tab === 'media') {
+      const cur = state.draft.cs[slot] || 0;
+      body = `
+        <div class="media-scroll">
+          ${CS_GROUPS.map(g => `
+            <div>
+              <div style="font-size:11px;font-weight:700;color:var(--text-muted);margin-bottom:4px">${g.name}</div>
+              <div class="chip-wrap">
+                ${g.items.map(([c, n]) => `<button type="button" class="btn btn-chip ${c === cur ? 'active' : ''}" data-cs="${c}">${esc(n)}</button>`).join('')}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    return `
+      <div class="popover ${sideLeft ? 'side-left' : ''}">
+        <div class="pop-head">
+          <div class="pop-title">
+            <span class="pill-tag accent">${esc(meta.hint)}</span>
+            <span style="font-size:12px;color:var(--text-muted)">槽位 #${slot}</span>
+          </div>
+          <div class="cap-group">
+            <button type="button" class="btn" id="pop-factory">还原</button>
+            <button type="button" class="btn" id="pop-close">✕</button>
+          </div>
+        </div>
+        ${body}
+      </div>
+    `;
+  }
+
+  function render() {
+    const dirty = dirtyTables();
+    const diffRows = computeDiff();
+    const isDemo = state.transport?.mode === 'demo';
+    const tabs = [
+      { id: 'kb', name: '键盘', d: dirty.includes('kb') },
+      { id: 'pad', name: '手柄', d: dirty.includes('gp') },
+      { id: 'mouse', name: '鼠标', d: dirty.includes('mouse') },
+      { id: 'media', name: '媒体', d: dirty.includes('cs') },
+      { id: 'other', name: '设置', d: dirty.includes('sleep') },
+    ];
+
+    document.getElementById('app').innerHTML = `
+      <header class="capsule">
+        <div class="cap-group">
+          <span class="led ${state.transport?.connected ? (isDemo ? 'demo' : 'online') : ''}"></span>
+          <span class="cap-title">IINE Ananke 2</span>
+          <span class="cap-meta">${state.devInfo ? `${state.devInfo.name} · 电量 ${state.devInfo.battery ?? '—'}%` : '未连接'}</span>
+        </div>
+        <div class="cap-group">
+          ${IS_PREVIEW ? '' : '<button class="btn" id="btn-bridge">本地桥</button>'}
+          <button class="btn" id="btn-ble">Web 蓝牙</button>
+          <button class="btn ${isDemo ? 'btn-accent' : ''}" id="btn-demo">模拟</button>
+          <button class="btn" id="btn-export">导出</button>
+          <button class="btn" id="btn-import">导入</button>
+          <input type="file" id="file-in" accept=".json" class="hidden" />
+          <button class="btn" id="btn-theme">${state.theme === 'dark' ? '米白背景' : '暗夜背景'}</button>
+        </div>
+      </header>
+
+      <div class="colorway-bar">
+        <span class="cap-meta" style="font-weight:700">手柄机身配色 (10款)：</span>
+        <div class="swatch-list">
+          ${COLORWAYS.map(c => `
+            <button type="button" class="swatch-btn ${state.colorway === c.id ? 'active' : ''}" data-cw="${c.id}">
+              <span class="swatch-dot" style="background:linear-gradient(135deg, ${c.body} 55%, ${c.abxy.A} 55%)"></span>
+              ${c.name}
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="quick-strip">
+        <div class="cap-group">
+          <span class="cap-meta">方向握姿：</span>
+          ${DPAD_LAYOUTS.map(l => `<button class="btn btn-chip" data-dpad="${l.key}">${l.label}</button>`).join('')}
+        </div>
+        <div class="cap-group">
+          ${state.tab === 'pad' ? `
+            <button class="btn btn-chip ${state.gpMode === 'assign' ? 'active' : ''}" data-gpmode="assign">单向赋值</button>
+            <button class="btn btn-chip ${state.gpMode === 'swap' ? 'active' : ''}" data-gpmode="swap">交换两键</button>
+          ` : `
+            <span class="cap-meta">点击任意按键即可弹出悬浮气泡改键</span>
+          `}
+        </div>
+      </div>
+
+      <main class="stage-wrap">
+        ${state.tab === 'other' ? `
+          <div class="settings-panel">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <strong>已连接无操作自动关机</strong>
+              <span class="pill-tag accent">${state.draft.sleep.con === 0 ? '永不关机' : `${state.draft.sleep.con} 分钟`}</span>
+            </div>
+            <div class="range-line">
+              <span>0</span>
+              <input type="range" id="set-sleep" min="0" max="240" step="5" value="${state.draft.sleep.con}" />
+              <span class="mono">${state.draft.sleep.con}m</span>
+            </div>
+            <div class="cap-meta">未连接断电时间由固件固定为 ${state.draft.sleep.discon} 分钟（写回自动保留）。</div>
+            <div style="padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:12px">
+              <div>
+                <div style="font-weight:700">恢复出厂设置 (set_restore)</div>
+                <div class="cap-meta">清空自定义手柄互换并还原默认键位</div>
+              </div>
+              <button class="btn btn-danger" id="btn-restore-fw">初始化手柄</button>
+            </div>
+          </div>
+        ` : `
+          ${renderRetroSvg()}
+          ${renderPopover()}
+          <div class="stage-hint">支持 Ctrl+Z 撤销 / Ctrl+Y 重做 · 顶部可随时切换 10 款官方机身配色</div>
+        `}
+      </main>
+
+      <div class="dock-wrap">
+        <nav class="dock">
+          ${tabs.map(t => `
+            <button type="button" class="dock-tab ${state.tab === t.id ? 'active' : ''}" data-tab="${t.id}">
+              ${t.name} ${t.d ? '<span class="dirty-dot"></span>' : ''}
+            </button>
+          `).join('')}
+          <span class="dock-sep"></span>
+          <button type="button" class="btn" id="btn-undo" ${state.undo.length ? '' : 'disabled'}>撤销</button>
+          <button type="button" class="btn" id="btn-redo" ${state.redo.length ? '' : 'disabled'}>重做</button>
+          <button type="button" class="btn" id="btn-discard" ${diffRows.length ? '' : 'disabled'}>重置</button>
+          <button type="button" class="btn btn-accent" id="btn-apply" ${diffRows.length ? '' : 'disabled'}>
+            应用${diffRows.length ? ` (${diffRows.length})` : ''}
+          </button>
+        </nav>
+      </div>
+
+      ${state.diff.open ? `
+        <div class="modal-bg">
+          <div class="modal">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <strong>写入确认与回读校验</strong>
+              <button class="btn" id="btn-close-diff" ${state.diff.running ? 'disabled' : ''}>关闭</button>
+            </div>
+            <div class="cap-meta">仅对发生改动的配置表执行全量写入（间隔 60ms），随后自动 <code>get_*</code> 回读比对。</div>
+            <table class="diff-table">
+              <thead><tr><th>表</th><th>按键</th><th>原值</th><th>新值</th></tr></thead>
+              <tbody>
+                ${diffRows.map(r => `<tr><td>${r.t}</td><td><strong>${esc(r.k)}</strong></td><td class="diff-old">${esc(r.a)}</td><td class="diff-new">${esc(r.b)}</td></tr>`).join('')}
+              </tbody>
+            </table>
+            ${state.diff.logs.length ? `<div class="log-box">${state.diff.logs.map(l => `<div class="${l.ok===true?'log-ok':l.ok===false?'log-err':''}">${esc(l.text)}</div>`).join('')}</div>` : ''}
+            <div style="display:flex;justify-content:flex-end;gap:8px">
+              <button class="btn" id="btn-cancel-diff" ${state.diff.running ? 'disabled' : ''}>${state.diff.done ? '完成' : '取消'}</button>
+              ${state.diff.done ? '' : `<button class="btn btn-accent" id="btn-do-write" ${state.diff.running ? 'disabled' : ''}>${state.diff.running ? '写入中…' : '确认写入并校验'}</button>`}
+            </div>
+          </div>
+        </div>
+      ` : ''}
+
+      ${state.confirmRestore ? `
+        <div class="modal-bg">
+          <div class="modal" style="max-width:400px">
+            <strong>确认初始化手柄？</strong>
+            <div class="cap-meta">将发送 <code>set_restore</code> 恢复所有出厂键位并重新读取基线。</div>
+            <div style="display:flex;justify-content:flex-end;gap:8px">
+              <button class="btn" id="btn-no-restore">取消</button>
+              <button class="btn btn-danger" id="btn-yes-restore">确认初始化</button>
+            </div>
+          </div>
+        </div>
+      ` : ''}
+
+      <div id="toast-el" class="toast ${state.toast ? 'show' : ''}">${esc(state.toast)}</div>
+    `;
+
+    bind();
+  }
+
+  function bind() {
+    document.getElementById('btn-bridge')?.addEventListener('click', () => connectTo('bridge'));
+    document.getElementById('btn-ble')?.addEventListener('click', () => connectTo('ble'));
+    document.getElementById('btn-demo')?.addEventListener('click', () => connectTo('demo'));
+    document.getElementById('btn-theme')?.addEventListener('click', () => {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      document.documentElement.dataset.theme = state.theme;
+      try { localStorage.setItem('iine_retro_theme', state.theme); } catch {}
+      render();
+    });
+    document.querySelectorAll('[data-cw]').forEach(el => el.addEventListener('click', () => {
+      state.colorway = el.dataset.cw;
+      try { localStorage.setItem('iine_retro_cw', state.colorway); } catch {}
+      render();
+    }));
+    document.getElementById('btn-export')?.addEventListener('click', () => {
+      const b = new Blob([JSON.stringify({ device: 'IINE Ananke 2', protocol: 'V1', config: state.draft }, null, 2)], { type: 'application/json' });
+      const u = URL.createObjectURL(b), a = document.createElement('a');
+      a.href = u; a.download = 'iine-ananke2-retro.json'; a.click(); URL.revokeObjectURL(u);
+      notify('已导出 JSON 配置文件');
+    });
+    document.getElementById('btn-import')?.addEventListener('click', () => document.getElementById('file-in')?.click());
+    document.getElementById('file-in')?.addEventListener('change', async e => {
+      const f = e.target.files?.[0]; if (!f) return;
+      try {
+        const j = JSON.parse(await f.text()); const c = j.config || j;
+        if (!c.kb || !c.gp) throw new Error('格式不正确');
+        mutate(() => { state.draft = normalizeImport(c); });
+        notify(`已导入：${f.name}`);
+      } catch (err) { notify(`导入失败：${err.message}`); }
+    });
+
+    document.querySelectorAll('[data-tab]').forEach(el => el.addEventListener('click', () => {
+      state.tab = el.dataset.tab; state.recording = false; state.swapWait = null; render();
+    }));
+
+    document.querySelectorAll('[data-slot]').forEach(el => el.addEventListener('click', () => {
+      const s = Number(el.dataset.slot);
+      state.recording = false;
+      if (state.tab === 'pad' && state.gpMode === 'swap') {
+        if (state.swapWait === null) { state.swapWait = s; state.selectedSlot = s; render(); return; }
+        if (state.swapWait === s) { state.swapWait = null; render(); return; }
+        const a = state.swapWait; state.swapWait = null; state.selectedSlot = s;
+        mutate(d => { const t = d.gp[a]; d.gp[a] = d.gp[s]; d.gp[s] = t; });
+        notify(`已互换 ${SLOT_BY_ID[a].hint} ↔ ${SLOT_BY_ID[s].hint}`);
+        return;
+      }
+      state.selectedSlot = state.selectedSlot === s ? null : s;
+      render();
+    }));
+
+    document.querySelectorAll('[data-dpad]').forEach(el => el.addEventListener('click', () => {
+      const l = DPAD_LAYOUTS.find(x => x.key === el.dataset.dpad);
+      if (!l) return;
+      mutate(d => {
+        for (const s of DPAD_SLOTS) {
+          const dir = l.map[s];
+          if (state.tab === 'pad') d.gp[s] = DIR_GP[dir];
+          else if (state.tab === 'mouse') {
+            const step = Math.max(Math.abs(d.mouse[s]?.x || 0), Math.abs(d.mouse[s]?.y || 0)) || 3;
+            d.mouse[s] = { but: 0, w: 0, x: DIR_VEC[dir].x * step, y: DIR_VEC[dir].y * step };
+          } else if (state.tab === 'media') d.cs[s] = DIR_CS[dir];
+          else d.kb[s] = { fn: 0, kb: [{ up:0x52, down:0x51, left:0x50, right:0x4F }[dir], 0, 0] };
+        }
+      });
+      notify(`已切换方向握姿：${l.label}`);
+    }));
+
+    document.querySelectorAll('[data-gpmode]').forEach(el => el.addEventListener('click', () => {
+      state.gpMode = el.dataset.gpmode; state.swapWait = null; render();
+    }));
+
+    document.getElementById('pop-close')?.addEventListener('click', () => { state.selectedSlot = null; state.recording = false; render(); });
+    document.getElementById('pop-factory')?.addEventListener('click', () => {
+      const f = makeFactory(), s = state.selectedSlot;
+      mutate(d => {
+        if (state.tab === 'kb') d.kb[s] = f.kb[s];
+        else if (state.tab === 'pad') d.gp[s] = f.gp[s];
+        else if (state.tab === 'mouse') d.mouse[s] = f.mouse[s];
+        else if (state.tab === 'media') d.cs[s] = f.cs[s];
+      });
+      notify('已还原当前按键');
+    });
+    document.getElementById('pop-rec')?.addEventListener('click', () => { state.recording = !state.recording; render(); });
+    document.querySelectorAll('[data-mod]').forEach(el => el.addEventListener('click', () => {
+      const s = state.selectedSlot, b = Number(el.dataset.mod);
+      mutate(d => { d.kb[s] = { fn: d.kb[s].fn ^ b, kb: [...d.kb[s].kb] }; });
+    }));
+    const syncKbSel = () => {
+      const s = state.selectedSlot;
+      const k0 = Number(document.getElementById('pop-k0')?.value || 0);
+      const k1 = Number(document.getElementById('pop-k1')?.value || 0);
+      mutate(d => { d.kb[s] = { fn: d.kb[s].fn, kb: [k0, k1, 0] }; });
+    };
+    document.getElementById('pop-k0')?.addEventListener('change', syncKbSel);
+    document.getElementById('pop-k1')?.addEventListener('change', syncKbSel);
+
+    document.querySelectorAll('[data-gp]').forEach(el => el.addEventListener('click', () => {
+      const s = state.selectedSlot, t = Number(el.dataset.gp);
+      mutate(d => { d.gp[s] = t; });
+    }));
+
+    document.querySelectorAll('[data-mbut]').forEach(el => el.addEventListener('click', () => {
+      const s = state.selectedSlot, b = Number(el.dataset.mbut);
+      mutate(d => { d.mouse[s] = { ...d.mouse[s], but: d.mouse[s].but ^ b }; });
+    }));
+    for (const ax of ['w', 'x', 'y']) {
+      document.getElementById(`pop-m${ax}`)?.addEventListener('input', e => {
+        const s = state.selectedSlot;
+        mutate(d => { d.mouse[s] = { ...d.mouse[s], [ax]: Number(e.target.value) }; });
+      });
+    }
+    document.querySelectorAll('[data-cs]').forEach(el => el.addEventListener('click', () => {
+      const s = state.selectedSlot, c = Number(el.dataset.cs);
+      mutate(d => { d.cs[s] = c; });
+    }));
+
+    document.getElementById('set-sleep')?.addEventListener('input', e => {
+      mutate(d => { d.sleep.con = Number(e.target.value); });
+    });
+    document.getElementById('btn-restore-fw')?.addEventListener('click', () => { state.confirmRestore = true; render(); });
+    document.getElementById('btn-no-restore')?.addEventListener('click', () => { state.confirmRestore = false; render(); });
+    document.getElementById('btn-yes-restore')?.addEventListener('click', async () => {
+      if (!state.transport) return;
+      await state.transport.send(V1.setRestore(), { nowait: true });
+      await new Promise(r => setTimeout(r, 420));
+      await syncBaseline(state.transport);
+      state.confirmRestore = false;
+      notify('已初始化手柄并刷新基线');
+      render();
+    });
+
+    document.getElementById('btn-undo')?.addEventListener('click', () => {
+      if (!state.undo.length) return;
+      state.redo.push(clone(state.draft)); state.draft = state.undo.pop(); render();
+    });
+    document.getElementById('btn-redo')?.addEventListener('click', () => {
+      if (!state.redo.length) return;
+      state.undo.push(clone(state.draft)); state.draft = state.redo.pop(); render();
+    });
+    document.getElementById('btn-discard')?.addEventListener('click', () => {
+      mutate(() => { state.draft = clone(state.baseline); });
+      notify('已放弃未写入的改动');
+    });
+    document.getElementById('btn-apply')?.addEventListener('click', () => {
+      state.diff = { open: true, running: false, logs: [], done: false };
+      render();
+    });
+    const closeDiff = () => { state.diff.open = false; render(); };
+    document.getElementById('btn-close-diff')?.addEventListener('click', closeDiff);
+    document.getElementById('btn-cancel-diff')?.addEventListener('click', closeDiff);
+    document.getElementById('btn-do-write')?.addEventListener('click', commitWrite);
+  }
+
+  window.addEventListener('keydown', e => {
+    if (state.recording && state.tab === 'kb' && state.selectedSlot !== null) {
+      e.preventDefault();
+      if (e.code === 'Escape') { state.recording = false; render(); return; }
+      const hid = CODE_TO_HID[e.code]; if (!hid) return;
+      let fn = 0;
+      if (e.ctrlKey) fn |= 0x01; if (e.shiftKey) fn |= 0x02; if (e.altKey) fn |= 0x04; if (e.metaKey) fn |= 0x08;
+      state.recording = false;
+      const s = state.selectedSlot;
+      mutate(d => { d.kb[s] = { fn, kb: [hid, 0, 0] }; });
+      notify(`已录制：${fmtKb({ fn, kb: [hid, 0, 0] })}`);
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      if (e.shiftKey) { if (state.redo.length) { state.undo.push(clone(state.draft)); state.draft = state.redo.pop(); render(); } }
+      else if (state.undo.length) { state.redo.push(clone(state.draft)); state.draft = state.undo.pop(); render(); }
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+      e.preventDefault();
+      if (state.redo.length) { state.undo.push(clone(state.draft)); state.draft = state.redo.pop(); render(); }
+    }
+  });
+
+  (async () => {
+    render();
+    if (!IS_PREVIEW) {
+      const st = await bridgeTr.probe();
+      if (st) { await connectTo('bridge'); return; }
+    }
+    await connectTo('demo');
+    render();
+  })();
+})();
+  </script>
+</body>
+</html>
