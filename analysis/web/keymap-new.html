@@ -506,7 +506,7 @@
     { slot: 10, gp: 93,  hint: '-' },
     { slot: 11, gp: 94,  hint: '+' },
     { slot: 12, gp: 17,  hint: 'HOME' },
-    { slot: 15, gp: 95,  hint: '截图' },
+    { slot: 15, gp: 95,  hint: 'CAPTURE' },
     { slot: 16, gp: 14,  hint: '▲' },
     { slot: 17, gp: 13,  hint: '▼' },
     { slot: 18, gp: 16,  hint: '◀' },
@@ -1060,6 +1060,9 @@
   };
 
   const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  // 标签宽度按实际字宽估算：CJK 约 12px，拉丁约 7.6px（键名 11px 粗体 / 值 12px 粗体都留余量），
+  // 两侧各 10px 内边距 + 中间至少 12px 间隔，键名和当前值才不会挤成一团。
+  const textW = s => [...String(s)].reduce((a, c) => a + (c.charCodeAt(0) > 0x2E7F ? 12 : 7.6), 0);
 
   function labelFor(slot) {
     const t = state.tab === 'other' ? 'kb' : state.tab;
@@ -1080,7 +1083,7 @@
       const dirty = isSlotDirty(tab, slot);
       const swap = state.swapWait === slot;
       const cls = ['r-slot', sel ? 'selected' : '', dirty ? 'dirty' : '', swap ? 'swap-wait' : ''].filter(Boolean).join(' ');
-      const tagW = Math.max(82, Math.min(122, (hint.length * 1.4 + shortVal.length) * 7.2 + 28));
+      const tagW = Math.max(82, Math.min(150, textW(hint) + textW(shortVal) + 36));
       const tx = Math.max(tagW / 2 + 8, Math.min(752 - tagW / 2, p.tx));
 
       let shape = '';
