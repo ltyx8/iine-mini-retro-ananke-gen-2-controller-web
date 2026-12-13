@@ -93,7 +93,6 @@
       width: 9px; height: 9px; border-radius: 999px; background: var(--text-muted);
     }
     .led.online { background: var(--ok); box-shadow: 0 0 0 4px var(--ok-soft); }
-    .led.demo { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
 
     .cap-title { font-weight: 700; font-size: 14px; letter-spacing: 0.2px; }
     .cap-meta { font-size: 12px; color: var(--text-2); }
@@ -303,7 +302,25 @@
     .media-scroll { max-height: 200px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
 
     .range-line { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
-    .range-line input[type="range"] { flex: 1; accent-color: var(--accent); }
+    /* 步进器：− / + 两个大按钮 + 可直接键入的数字框（滑块太难按，改成这个） */
+    .stepper { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+    .step-btn {
+      width: 32px; height: 32px; flex: none; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--surface-2); color: var(--text); font-size: 17px; font-weight: 700; line-height: 1;
+      cursor: pointer; user-select: none; touch-action: manipulation;
+    }
+    .step-btn:hover:not(:disabled) { border-color: var(--border-strong); }
+    .step-btn:active:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
+    .step-btn:disabled { opacity: .4; cursor: not-allowed; }
+    .step-num {
+      width: 72px; height: 32px; text-align: center; border: 1px solid var(--border); border-radius: 9px;
+      background: var(--surface); color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; font-weight: 700;
+      -moz-appearance: textfield; appearance: textfield;
+    }
+    .step-num::-webkit-outer-spin-button, .step-num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    .step-num:disabled { opacity: .45; cursor: not-allowed; }
+    .step-num:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; min-width: 34px; text-align: right; color: var(--text); }
 
     .settings-panel {
@@ -506,6 +523,7 @@
   const DIR_GP = { up: 16, down: 17, left: 18, right: 19 };
   const DIR_VEC = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
   const DIR_CS = { up: 0x42, down: 0x43, left: 0x44, right: 0x45 };
+  const DIR_KB = { up: 0x52, down: 0x51, left: 0x50, right: 0x4F };
 
   const FACTORY_KB = {
     0: [0x04,0,0], 1: [0x05,0,0], 3: [0x1B,0,0], 4: [0x1C,0,0],
@@ -525,6 +543,10 @@
     { bit: 0x01, name: 'LCtrl' }, { bit: 0x02, name: 'LShift' }, { bit: 0x04, name: 'LAlt' }, { bit: 0x08, name: 'LWin' },
     { bit: 0x10, name: 'RCtrl' }, { bit: 0x20, name: 'RShift' }, { bit: 0x40, name: 'RAlt' }, { bit: 0x80, name: 'RWin' },
   ];
+  // 边界：修饰键、快捷键各自最多 2 个（两个快捷键正好占满 kb[0] / kb[1]，和官方 App 一致），
+  // 两边分开计数、互不挤占。超限时不给选，只提示。
+  const MOD_MAX = 2, KEY_MAX = 2;
+  const countMods = fn => KB_MODS.reduce((n, m) => n + ((fn & m.bit) ? 1 : 0), 0);
   const MOD_USAGE = { 0xE0: 'LCtrl', 0xE1: 'LShift', 0xE2: 'LAlt', 0xE3: 'LWin', 0xE4: 'RCtrl', 0xE5: 'RShift', 0xE6: 'RAlt', 0xE7: 'RWin' };
   const KB_KEYS = [
     [0x00, '无'],
@@ -553,6 +575,41 @@
   const MOUSE_BUTS = [
     { bit: 1, name: '左键' }, { bit: 2, name: '右键' }, { bit: 4, name: '中键' }, { bit: 8, name: '后退' }, { bit: 16, name: '前进' },
   ];
+  // 边界：鼠标栏每个键只做一个动作（跟旧前端 / 官方 App 的弹窗一样）。
+  // 选中一个动作后只写它对应的那一个字段 —— but（单个键位）、w（滚轮）或 x / y（移动），
+  // 其余三个字段清 0，所以不会出现「一个键同时是按键 + 滚轮 + 移动」。
+  const MOUSE_OPTS = [
+    ['无',       { but: 0, w: 0, sx: 0, sy: 0 }],
+    ['鼠标左键', { but: 1, w: 0, sx: 0, sy: 0 }],
+    ['鼠标右键', { but: 2, w: 0, sx: 0, sy: 0 }],
+    ['鼠标中键', { but: 4, w: 0, sx: 0, sy: 0 }],
+    ['后退键',   { but: 8, w: 0, sx: 0, sy: 0 }],
+    ['前进键',   { but: 16, w: 0, sx: 0, sy: 0 }],
+    ['滚轮上',   { but: 0, w: -1, sx: 0, sy: 0 }],
+    ['滚轮下',   { but: 0, w: 1, sx: 0, sy: 0 }],
+    ['鼠标右移', { but: 0, w: 0, sx: 1, sy: 0 }],
+    ['鼠标左移', { but: 0, w: 0, sx: -1, sy: 0 }],
+    ['鼠标下移', { but: 0, w: 0, sx: 0, sy: 1 }],
+    ['鼠标上移', { but: 0, w: 0, sx: 0, sy: -1 }],
+  ];
+  const MOUSE_DIST_MAX = 48;    // 「鼠标移动距离」滑块上限，跟官方 App 一致
+  const MOUSE_WHEEL_MAX = 20;   // 「滚轮步数」滑块上限
+  const mouseSig = m => {
+    if (!m) return null;
+    if (m.but) return { but: m.but | 0, w: 0, sx: 0, sy: 0 };
+    if (m.w < 0) return { but: 0, w: -1, sx: 0, sy: 0 };
+    if (m.w > 0) return { but: 0, w: 1, sx: 0, sy: 0 };
+    if (m.x > 0) return { but: 0, w: 0, sx: 1, sy: 0 };
+    if (m.x < 0) return { but: 0, w: 0, sx: -1, sy: 0 };
+    if (m.y > 0) return { but: 0, w: 0, sx: 0, sy: 1 };
+    if (m.y < 0) return { but: 0, w: 0, sx: 0, sy: -1 };
+    // 四个字段全 0 = 「无」，跟 MOUSE_OPTS[0] 对上，这样清空后气泡里会高亮「无」。
+    return { but: 0, w: 0, sx: 0, sy: 0 };
+  };
+  const sameOp = (sig, o) => !!sig && sig.but === o.but && sig.w === o.w && sig.sx === o.sx && sig.sy === o.sy;
+  const mouseDist = m => Math.max(Math.abs(m.x | 0), Math.abs(m.y | 0)) || 2;
+  const mouseStep = m => Math.max(1, Math.abs(m.w | 0)) || 1;
+  const mouseVal = (cur, o) => ({ but: o.but, w: o.w * mouseStep(cur), x: o.sx * mouseDist(cur), y: o.sy * mouseDist(cur) });
   const CS_GROUPS = [
     { name: '播放控制', items: [[0x00,'无'],[0xCD,'播放/暂停'],[0xB0,'播放'],[0xB1,'暂停'],[0xB7,'停止'],[0xB6,'上一首'],[0xB5,'下一首'],[0xB4,'快退'],[0xB3,'快进']] },
     { name: '音量与亮度', items: [[0xE9,'音量+'],[0xEA,'音量-'],[0xE2,'静音'],[0x6F,'亮度+'],[0x70,'亮度-']] },
@@ -581,28 +638,6 @@
     return p.length ? p.join(' ') : '无';
   };
   const fmtCs = c => c ? (CS_NAME[c] || `0x${c.toString(16)}`) : '无';
-
-  // === 1.5 字段边界锁（依据 V1协议实测与改键说明.md §3.2 / §3.5.1）===
-  // 超界的值固件不报错，而是「掩掉 / 回绕」后照存：but=255 回读成 31、x=300 回读成 44、
-  // x=128 回读成 -128。所以凡是进出本页的值都先锁到实测范围内，再拿去写入 / 比对。
-  //   kb[0] / kb[1] = HID Keyboard Usage：0（无）、0x04…0xA4（普通键）、0xE0…0xE7（修饰键 usage，出厂 HOME / 截图即此写法）
-  //   fn             = 8 位修饰键掩码 0x00…0xFF
-  //   but            = 5 位键位掩码 0…31（1 左 2 右 4 中 8 后退 16 前进），第 6 位以上固件不存
-  //   w / x / y      = 线上 int16，固件按 int8 存 -128…127，超界回绕
-  const HID_NONE = 0x00, HID_KEY_MIN = 0x04, HID_KEY_MAX = 0xA4, HID_MOD_MIN = 0xE0, HID_MOD_MAX = 0xE7;
-  const AXIS_MIN = -128, AXIS_MAX = 127;
-  const toInt = v => { const n = Number(v); return Number.isFinite(n) ? Math.trunc(n) : null; };
-  const lockHid = c => {
-    const n = toInt(c);
-    return n !== null && n >= 0 && n <= 0xFF &&
-      (n === HID_NONE || (n >= HID_KEY_MIN && n <= HID_KEY_MAX) || (n >= HID_MOD_MIN && n <= HID_MOD_MAX)) ? n : HID_NONE;
-  };
-  const lockFn = fn => { const n = toInt(fn); return n === null ? 0 : n & 0xFF; };
-  const lockBut = b => { const n = toInt(b); return n === null ? 0 : n & 0x1F; };
-  const lockAxis = v => { const n = toInt(v); return n === null ? 0 : Math.max(AXIS_MIN, Math.min(AXIS_MAX, n)); };
-  const lockKb = e => ({ fn: lockFn(e?.fn), kb: [lockHid(e?.kb?.[0]), lockHid(e?.kb?.[1]), 0] });
-  const lockMouse = m => ({ but: lockBut(m?.but), w: lockAxis(m?.w), x: lockAxis(m?.x), y: lockAxis(m?.y) });
-  const lockTable = (t, lock) => { const o = {}; for (const { slot } of SLOTS) o[slot] = lock(t?.[slot]); return o; };
 
   // === 2. V1 MessagePack 编解码器 & B4|LEN|SEQ|0xCC 帧 ===
   class U8 { constructor(v) { this.v = v & 0xFF; } }
@@ -710,22 +745,23 @@
 
   const V1 = {
     get: cmd => encode({ cmd, key: 'all' }),
-    // 键盘 / 鼠标 / 媒体三张表必须全量 17 条（含全 0 的槽位）：固件按「合并」处理（set_cs 实测），
-    // 漏发的槽位会保留旧值，所以清空的映射也必须显式写成 0 才删得掉。键盘 / 鼠标写入前先过边界锁。
-    setKb: kb => encode({ cmd: 'set_kb', map: SLOTS.map(({ slot }) => { const e = lockKb(kb[slot]); return { key: new U8(slot), fn: new U8(e.fn), kb: new Ext(0, [...e.kb]) }; }) }),
+    setKb: kb => encode({ cmd: 'set_kb', map: SLOTS.map(({ slot }) => ({ key: new U8(slot), fn: new U8(kb[slot]?.fn || 0), kb: new Ext(0, [kb[slot]?.kb?.[0] || 0, kb[slot]?.kb?.[1] || 0, 0]) })) }),
     setGp: gp => encode({ cmd: 'set_gp', map: SLOTS.map(({ slot }) => ({ key: new U8(slot), gp: new U8(gp[slot] ?? slot) })) }),
-    setMouse: ms => encode({ cmd: 'set_mouse', map: SLOTS.map(({ slot }) => { const m = lockMouse(ms[slot]); return { key: new U8(slot), but: new U8(m.but), w: new I16(m.w), x: new I16(m.x), y: new I16(m.y) }; }) }),
+    // 鼠标 / 媒体两张表必须全量 17 条（含全 0 的槽位）：固件是「合并」而不是整表覆盖，
+    // 漏发的槽位会保留旧值 —— 真机实测把一个槽位清成「无」时，漏发那条固件原样留着旧值，
+    // 回读校验报差异。所以清空的映射也必须显式写成 0 才删得掉。
+    setMouse: ms => encode({ cmd: 'set_mouse', map: SLOTS.map(({ slot }) => ({ key: new U8(slot), but: new U8(ms[slot]?.but || 0), w: new I16(ms[slot]?.w || 0), x: new I16(ms[slot]?.x || 0), y: new I16(ms[slot]?.y || 0) })) }),
     setCs: cs => encode({ cmd: 'set_cs', map: SLOTS.map(({ slot }) => ({ key: new U16(slot), cs: new U16(cs[slot] || 0) })) }),
     setSleep: sl => encode({ cmd: 'set_sleep', map: [{ discon: new U8(sl.discon ?? 5), con: new U8(sl.con ?? 10) }] }),
     setRestore: () => encode({ cmd: 'set_restore' }),
-    parseKb: msg => { const o = {}; for (const { slot } of SLOTS) o[slot] = { fn: 0, kb: [0,0,0] }; for (const it of msg?.map || []) { const d = it.kb instanceof Ext ? Array.from(it.kb.data) : [0,0,0]; o[it.key] = lockKb({ fn: it.fn || 0, kb: [d[0]||0, d[1]||0, 0] }); } return o; },
+    parseKb: msg => { const o = {}; for (const { slot } of SLOTS) o[slot] = { fn: 0, kb: [0,0,0] }; for (const it of msg?.map || []) { const d = it.kb instanceof Ext ? Array.from(it.kb.data) : [0,0,0]; o[it.key] = { fn: it.fn || 0, kb: [d[0]||0, d[1]||0, 0] }; } return o; },
     parseGp: msg => { const o = {}; for (const { slot } of SLOTS) o[slot] = slot; for (const it of msg?.map || []) o[it.key] = it.gp; return o; },
-    parseMouse: msg => { const o = {}; for (const { slot } of SLOTS) o[slot] = { but:0, w:0, x:0, y:0 }; for (const it of msg?.map || []) o[it.key] = lockMouse({ but: it.but||0, w: it.w||0, x: it.x||0, y: it.y||0 }); return o; },
+    parseMouse: msg => { const o = {}; for (const { slot } of SLOTS) o[slot] = { but:0, w:0, x:0, y:0 }; for (const it of msg?.map || []) o[it.key] = { but: it.but||0, w: it.w||0, x: it.x||0, y: it.y||0 }; return o; },
     parseCs: msg => { const o = {}; for (const { slot } of SLOTS) o[slot] = 0; for (const it of msg?.map || []) o[it.key] = it.cs || 0; return o; },
     parseSleep: msg => ({ discon: msg?.map?.[0]?.discon ?? 5, con: msg?.map?.[0]?.con ?? 10 }),
   };
 
-  // === 3. 传输通道：本地桥 / Web Bluetooth / 模拟手柄 ===
+  // === 3. 传输通道：本地桥 / Web Bluetooth ===
 
   class BridgeTransport {
     constructor() { this.mode = 'bridge'; this.connected = false; this.info = null; this._timer = null; }
@@ -820,29 +856,6 @@
     return { kb, gp, mouse, cs, sleep: { discon: 5, con: 10 } };
   }
 
-  class DemoTransport {
-    constructor() { this.mode = 'demo'; this.connected = false; this.fw = makeFactory(); this.info = { name: 'Ananke 2 (模拟)', battery: 92, chunk: 41 }; }
-    async connect() { this.connected = true; return this.info; }
-    async send(bytes, { nowait = false } = {}) {
-      const req = decode(bytes);
-      await new Promise(r => setTimeout(r, nowait ? 50 : 35));
-      if (req.cmd === 'get_info') return encode({ cmd: 'ret_info', mode_name: 'ig05', version: 4096 });
-      if (req.cmd === 'get_kb') return encode({ cmd: 'ret_kb', map: SLOTS.map(({ slot }) => ({ key: new U8(slot), fn: new U8(this.fw.kb[slot].fn), kb: new Ext(0, this.fw.kb[slot].kb) })) });
-      if (req.cmd === 'get_gp') return encode({ cmd: 'ret_gp', map: SLOTS.map(({ slot }) => ({ key: new U8(slot), gp: new U8(this.fw.gp[slot]), times: 0 })) });
-      if (req.cmd === 'get_mouse') return encode({ cmd: 'ret_mouse', map: SLOTS.filter(({ slot }) => { const m = this.fw.mouse[slot]; return m.but||m.w||m.x||m.y; }).map(({ slot }) => ({ key: new U8(slot), but: new U8(this.fw.mouse[slot].but), w: new I16(this.fw.mouse[slot].w), x: new I16(this.fw.mouse[slot].x), y: new I16(this.fw.mouse[slot].y) })) });
-      if (req.cmd === 'get_cs') return encode({ cmd: 'ret_cs', map: SLOTS.filter(({ slot }) => this.fw.cs[slot]).map(({ slot }) => ({ key: new U16(slot), cs: new U16(this.fw.cs[slot]) })) });
-      if (req.cmd === 'get_sleep') return encode({ cmd: 'ret_sleep', map: [this.fw.sleep] });
-      if (req.cmd === 'set_kb') { for (const it of req.map||[]) { const d = it.kb instanceof Ext ? Array.from(it.kb.data) : [0,0,0]; this.fw.kb[it.key] = { fn: it.fn||0, kb: [d[0]||0, d[1]||0, 0] }; } }
-      if (req.cmd === 'set_gp') { for (const it of req.map||[]) this.fw.gp[it.key] = it.gp; }
-      if (req.cmd === 'set_mouse') { for (const { slot } of SLOTS) this.fw.mouse[slot] = { but:0, w:0, x:0, y:0 }; for (const it of req.map||[]) this.fw.mouse[it.key] = { but:it.but||0, w:it.w||0, x:it.x||0, y:it.y||0 }; }
-      if (req.cmd === 'set_cs') { for (const { slot } of SLOTS) this.fw.cs[slot] = 0; for (const it of req.map||[]) this.fw.cs[it.key] = it.cs||0; }
-      if (req.cmd === 'set_sleep' && req.map?.[0]) this.fw.sleep = { discon: req.map[0].discon, con: req.map[0].con };
-      if (req.cmd === 'set_restore') this.fw = makeFactory();
-      return null;
-    }
-    async disconnect() { this.connected = false; }
-  }
-
   // === 4. 单文件响应式状态机 ===
   const clone = o => JSON.parse(JSON.stringify(o));
   const initData = makeFactory();
@@ -850,12 +863,14 @@
     baseline: clone(initData),
     draft: clone(initData),
     undo: [], redo: [],
-    tab: 'kb',
+    tab: 'pad',
     selectedSlot: null,
     gpMode: 'assign',
     swapWait: null,
     recording: false,
     colorway: (() => { try { return localStorage.getItem('iine_retro_cw') || 'retro_purple'; } catch { return 'retro_purple'; } })(),
+    // 机身配色只在首次启动时选一次：选完写这个标记，顶部那块就永久收起。
+    cwPicked: (() => { try { return localStorage.getItem('iine_retro_cw_done') === '1'; } catch { return false; } })(),
     theme: (() => { try { return localStorage.getItem('iine_retro_theme') || 'light'; } catch { return 'light'; } })(),
     transport: null,
     devInfo: null,
@@ -869,18 +884,20 @@
 
   const bridgeTr = new BridgeTransport();
   const bleTr = new WebBleTransport();
-  const demoTr = new DemoTransport();
 
   let toastTid = null;
+  // 提示到点后必须同时清掉 state.toast：toast 元素在 render() 的模板里，
+  // 只摘 class 的话，下一次重绘会按 state.toast 重新带上 show，于是永远不消失。
+  function hideToast() {
+    state.toast = '';
+    document.getElementById('toast-el')?.classList.remove('show');
+  }
   function notify(msg) {
     state.toast = msg;
     const el = document.getElementById('toast-el');
-    if (el) {
-      el.textContent = msg;
-      el.classList.add('show');
-      clearTimeout(toastTid);
-      toastTid = setTimeout(() => el.classList.remove('show'), 2500);
-    }
+    if (el) { el.textContent = msg; el.classList.add('show'); }
+    clearTimeout(toastTid);
+    toastTid = setTimeout(hideToast, 2500);
   }
 
   function mutate(fn) {
@@ -891,15 +908,6 @@
     render();
   }
 
-  // 导入的 JSON 不可信：只收 17 个槽位，键盘 / 鼠标两张表过一遍边界锁
-  function normalizeImport(c) {
-    return {
-      kb: lockTable(c.kb, lockKb), gp: clone(c.gp),
-      mouse: lockTable(c.mouse, lockMouse), cs: clone(c.cs),
-      sleep: c.sleep || { discon: 5, con: 10 },
-    };
-  }
-
   function isSlotDirty(tab, slot) {
     if (tab === 'kb') return JSON.stringify(state.draft.kb[slot]) !== JSON.stringify(state.baseline.kb[slot]);
     if (tab === 'pad') return state.draft.gp[slot] !== state.baseline.gp[slot];
@@ -907,6 +915,26 @@
     if (tab === 'media') return state.draft.cs[slot] !== state.baseline.cs[slot];
     return false;
   }
+
+  // 方向握姿预设：当前标签页那张表的十字键映射跟哪个预设一致就高亮哪个（没有一致的就不高亮）。
+  const dpadActive = () => {
+    const tab = state.tab === 'other' ? 'kb' : state.tab;
+    const d = state.draft;
+    for (const l of DPAD_LAYOUTS) {
+      const ok = DPAD_SLOTS.every(s => {
+        const dir = l.map[s];
+        if (tab === 'pad') return (d.gp[s] ?? s) === DIR_GP[dir];
+        if (tab === 'mouse') {
+          const m = d.mouse[s] || {};
+          return !m.but && !m.w && Math.sign(m.x || 0) === DIR_VEC[dir].x && Math.sign(m.y || 0) === DIR_VEC[dir].y;
+        }
+        if (tab === 'media') return d.cs[s] === DIR_CS[dir];
+        return !d.kb[s]?.fn && d.kb[s]?.kb?.[0] === DIR_KB[dir];
+      });
+      if (ok) return l.key;
+    }
+    return null;
+  };
 
   function dirtyTables() {
     const d = [];
@@ -947,7 +975,7 @@
   async function connectTo(kind) {
     try {
       if (state.transport) await state.transport.disconnect();
-      const tr = kind === 'bridge' && !IS_PREVIEW ? bridgeTr : kind === 'ble' ? bleTr : demoTr;
+      const tr = kind === 'bridge' ? bridgeTr : bleTr;
       state.devInfo = await tr.connect();
       state.transport = tr;
       await syncBaseline(tr);
@@ -1168,13 +1196,27 @@
       `;
     } else if (state.tab === 'mouse') {
       const m = state.draft.mouse[slot] || { but:0, w:0, x:0, y:0 };
+      const sig = mouseSig(m);
+      const isMove = !!(sig && (sig.sx || sig.sy)), isWheel = !!(sig && sig.w);
+      const dist = mouseDist(m), wstep = mouseStep(m);
       body = `
         <div class="chip-wrap">
-          ${MOUSE_BUTS.map(b => `<button type="button" class="btn btn-chip ${(m.but & b.bit) ? 'active' : ''}" data-mbut="${b.bit}">${b.name}</button>`).join('')}
+          ${MOUSE_OPTS.map(([n, o], i) => `<button type="button" class="btn btn-chip ${sameOp(sig, o) ? 'active' : ''}" data-mop="${i}">${n}</button>`).join('')}
         </div>
-        <div class="range-line"><span>滚轮 w</span><input type="range" id="pop-mw" min="-10" max="10" value="${m.w}" /><span class="mono">${m.w}</span></div>
-        <div class="range-line"><span>水平 x</span><input type="range" id="pop-mx" min="-48" max="48" value="${m.x}" /><span class="mono">${m.x}</span></div>
-        <div class="range-line"><span>垂直 y</span><input type="range" id="pop-my" min="-48" max="48" value="${m.y}" /><span class="mono">${m.y}</span></div>
+        <div class="range-line"><span>滚轮步数</span>
+          <div class="stepper">
+            <button type="button" class="step-btn" data-ax="w" data-dir="-1" ${isWheel ? '' : 'disabled'}>−</button>
+            <input type="number" class="step-num" id="pop-mw" min="1" max="${MOUSE_WHEEL_MAX}" step="1" value="${wstep}" ${isWheel ? '' : 'disabled'} />
+            <button type="button" class="step-btn" data-ax="w" data-dir="1" ${isWheel ? '' : 'disabled'}>+</button>
+          </div>
+        </div>
+        <div class="range-line"><span>鼠标移动距离</span>
+          <div class="stepper">
+            <button type="button" class="step-btn" data-ax="x" data-dir="-1" ${isMove ? '' : 'disabled'}>−</button>
+            <input type="number" class="step-num" id="pop-mx" min="1" max="${MOUSE_DIST_MAX}" step="1" value="${dist}" ${isMove ? '' : 'disabled'} />
+            <button type="button" class="step-btn" data-ax="x" data-dir="1" ${isMove ? '' : 'disabled'}>+</button>
+          </div>
+        </div>
       `;
     } else if (state.tab === 'media') {
       const cur = state.draft.cs[slot] || 0;
@@ -1212,10 +1254,9 @@
   function render() {
     const dirty = dirtyTables();
     const diffRows = computeDiff();
-    const isDemo = state.transport?.mode === 'demo';
     const tabs = [
-      { id: 'kb', name: '键盘', d: dirty.includes('kb') },
       { id: 'pad', name: '手柄', d: dirty.includes('gp') },
+      { id: 'kb', name: '键盘', d: dirty.includes('kb') },
       { id: 'mouse', name: '鼠标', d: dirty.includes('mouse') },
       { id: 'media', name: '媒体', d: dirty.includes('cs') },
       { id: 'other', name: '设置', d: dirty.includes('sleep') },
@@ -1224,14 +1265,13 @@
     document.getElementById('app').innerHTML = `
       <header class="capsule">
         <div class="cap-group">
-          <span class="led ${state.transport?.connected ? (isDemo ? 'demo' : 'online') : ''}"></span>
+          <span class="led ${state.transport?.connected ? 'online' : ''}"></span>
           <span class="cap-title">IINE Ananke 2</span>
           <span class="cap-meta">${state.devInfo ? `${state.devInfo.name} · 电量 ${state.devInfo.battery ?? '—'}%` : '未连接'}</span>
         </div>
         <div class="cap-group">
           ${IS_PREVIEW ? '' : '<button class="btn" id="btn-bridge">本地桥</button>'}
           <button class="btn" id="btn-ble">Web 蓝牙</button>
-          <button class="btn ${isDemo ? 'btn-accent' : ''}" id="btn-demo">模拟</button>
           <button class="btn" id="btn-export">导出</button>
           <button class="btn" id="btn-import">导入</button>
           <input type="file" id="file-in" accept=".json" class="hidden" />
@@ -1239,22 +1279,30 @@
         </div>
       </header>
 
-      <div class="colorway-bar">
-        <span class="cap-meta" style="font-weight:700">手柄机身配色 (10款)：</span>
-        <div class="swatch-list">
-          ${COLORWAYS.map(c => `
-            <button type="button" class="swatch-btn ${state.colorway === c.id ? 'active' : ''}" data-cw="${c.id}">
-              <span class="swatch-dot" style="background:linear-gradient(135deg, ${c.body} 55%, ${c.abxy.A} 55%)"></span>
-              ${c.name}
-            </button>
-          `).join('')}
+      ${state.cwPicked ? '' : `
+      <div class="modal-bg" id="onboard">
+        <div class="modal" style="max-width:620px">
+          <div style="font-size:15px;font-weight:800">首次启动 · 选择手柄机身配色</div>
+          <div style="font-size:12px;color:var(--text-muted)">选一个就行，选完这一块就不再出现。</div>
+          <div class="swatch-list" style="gap:8px">
+            ${COLORWAYS.map(c => `
+              <button type="button" class="swatch-btn ${state.colorway === c.id ? 'active' : ''}" data-cw="${c.id}">
+                <span class="swatch-dot" style="background:linear-gradient(135deg, ${c.body} 55%, ${c.abxy.A} 55%)"></span>
+                ${c.name}
+              </button>
+            `).join('')}
+          </div>
+          <div style="display:flex;justify-content:flex-end">
+            <button type="button" class="btn btn-accent" id="onboard-ok">开始使用</button>
+          </div>
         </div>
       </div>
+      `}
 
       <div class="quick-strip">
         <div class="cap-group">
           <span class="cap-meta">方向握姿：</span>
-          ${DPAD_LAYOUTS.map(l => `<button class="btn btn-chip" data-dpad="${l.key}">${l.label}</button>`).join('')}
+          ${DPAD_LAYOUTS.map(l => `<button class="btn btn-chip ${dpadActive() === l.key ? 'active' : ''}" data-dpad="${l.key}">${l.label}</button>`).join('')}
         </div>
         <div class="cap-group">
           ${state.tab === 'pad' ? `
@@ -1274,11 +1322,14 @@
               <span class="pill-tag accent">${state.draft.sleep.con === 0 ? '永不关机' : `${state.draft.sleep.con} 分钟`}</span>
             </div>
             <div class="range-line">
-              <span>0</span>
-              <input type="range" id="set-sleep" min="0" max="240" step="5" value="${state.draft.sleep.con}" />
-              <span class="mono">${state.draft.sleep.con}m</span>
+              <span>自动关机时间</span>
+              <div class="stepper">
+                <button type="button" class="step-btn" data-sleep="-5">−</button>
+                <input type="number" class="step-num" id="set-sleep" min="0" max="240" step="1" value="${state.draft.sleep.con}" />
+                <button type="button" class="step-btn" data-sleep="5">+</button>
+              </div>
+              <span class="mono" style="min-width:0">分钟</span>
             </div>
-            <div class="cap-meta">未连接断电时间由固件固定为 ${state.draft.sleep.discon} 分钟（写回自动保留）。</div>
             <div style="padding-top:12px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:12px">
               <div>
                 <div style="font-weight:700">恢复出厂设置 (set_restore)</div>
@@ -1356,7 +1407,6 @@
   function bind() {
     document.getElementById('btn-bridge')?.addEventListener('click', () => connectTo('bridge'));
     document.getElementById('btn-ble')?.addEventListener('click', () => connectTo('ble'));
-    document.getElementById('btn-demo')?.addEventListener('click', () => connectTo('demo'));
     document.getElementById('btn-theme')?.addEventListener('click', () => {
       state.theme = state.theme === 'dark' ? 'light' : 'dark';
       document.documentElement.dataset.theme = state.theme;
@@ -1368,6 +1418,12 @@
       try { localStorage.setItem('iine_retro_cw', state.colorway); } catch {}
       render();
     }));
+    // 首次启动导航：点「开始使用」才把配色块永久收起，只选一次。
+    document.getElementById('onboard-ok')?.addEventListener('click', () => {
+      state.cwPicked = true;
+      try { localStorage.setItem('iine_retro_cw_done', '1'); } catch {}
+      render();
+    });
     document.getElementById('btn-export')?.addEventListener('click', () => {
       const b = new Blob([JSON.stringify({ device: 'IINE Ananke 2', protocol: 'V1', config: state.draft }, null, 2)], { type: 'application/json' });
       const u = URL.createObjectURL(b), a = document.createElement('a');
@@ -1380,7 +1436,7 @@
       try {
         const j = JSON.parse(await f.text()); const c = j.config || j;
         if (!c.kb || !c.gp) throw new Error('格式不正确');
-        mutate(() => { state.draft = normalizeImport(c); });
+        mutate(() => { state.draft = { kb: clone(c.kb), gp: clone(c.gp), mouse: clone(c.mouse), cs: clone(c.cs), sleep: c.sleep || { discon:5, con:10 } }; });
         notify(`已导入：${f.name}`);
       } catch (err) { notify(`导入失败：${err.message}`); }
     });
@@ -1415,7 +1471,7 @@
             const step = Math.max(Math.abs(d.mouse[s]?.x || 0), Math.abs(d.mouse[s]?.y || 0)) || 3;
             d.mouse[s] = { but: 0, w: 0, x: DIR_VEC[dir].x * step, y: DIR_VEC[dir].y * step };
           } else if (state.tab === 'media') d.cs[s] = DIR_CS[dir];
-          else d.kb[s] = { fn: 0, kb: [{ up:0x52, down:0x51, left:0x50, right:0x4F }[dir], 0, 0] };
+          else d.kb[s] = { fn: 0, kb: [DIR_KB[dir], 0, 0] };
         }
       });
       notify(`已切换方向握姿：${l.label}`);
@@ -1439,6 +1495,9 @@
     document.getElementById('pop-rec')?.addEventListener('click', () => { state.recording = !state.recording; render(); });
     document.querySelectorAll('[data-mod]').forEach(el => el.addEventListener('click', () => {
       const s = state.selectedSlot, b = Number(el.dataset.mod);
+      const cur = state.draft.kb[s]?.fn || 0;
+      // 边界：修饰键最多 2 个。已经选满时再点第 3 个不生效，只提示。
+      if (!(cur & b) && countMods(cur) >= MOD_MAX) { notify(`修饰键最多选 ${MOD_MAX} 个`); return; }
       mutate(d => { d.kb[s] = { fn: d.kb[s].fn ^ b, kb: [...d.kb[s].kb] }; });
     }));
     const syncKbSel = () => {
@@ -1455,14 +1514,58 @@
       mutate(d => { d.gp[s] = t; });
     }));
 
-    document.querySelectorAll('[data-mbut]').forEach(el => el.addEventListener('click', () => {
-      const s = state.selectedSlot, b = Number(el.dataset.mbut);
-      mutate(d => { d.mouse[s] = { ...d.mouse[s], but: d.mouse[s].but ^ b }; });
+    // 鼠标：一个键只留一个动作。点哪个动作就只写它那一个字段，按键 / 滚轮 / 移动互斥。
+    document.querySelectorAll('[data-mop]').forEach(el => el.addEventListener('click', () => {
+      const s = state.selectedSlot, o = MOUSE_OPTS[Number(el.dataset.mop)][1];
+      const cur = state.draft.mouse[s] || { but:0, w:0, x:0, y:0 };
+      mutate(d => { d.mouse[s] = mouseVal(cur, o); });
     }));
-    for (const ax of ['w', 'x', 'y']) {
-      document.getElementById(`pop-m${ax}`)?.addEventListener('input', e => {
-        const s = state.selectedSlot;
-        mutate(d => { d.mouse[s] = { ...d.mouse[s], [ax]: Number(e.target.value) }; });
+    // 步进器：点一下 ±1（关机时间 ±5），长按连发；数字框可直接键入。
+    // 长按期间只改 draft 并原地更新输入框，松手才记一次撤销并重绘（重绘会把按钮换掉，长按会断）。
+    const SLEEP_MAX = 240;   // 关机时间上限（分钟），按钮每次 ±5，数字框可键入任意整数
+    const AX_MAX = { w: MOUSE_WHEEL_MAX, x: MOUSE_DIST_MAX };
+    const axisGet = (ax, m) => (ax === 'w' ? mouseStep(m) : mouseDist(m));
+    const axisSet = (ax, m, v) => {
+      if (ax === 'w') { m.w = (Math.sign(m.w) || 1) * v; return; }
+      // 移动只有一个方向生效：哪个字段非 0 就改哪个，符号保持不变。
+      if (m.x) { m.x = Math.sign(m.x) * v; m.y = 0; }
+      else { m.y = (Math.sign(m.y) || 1) * v; m.x = 0; }
+    };
+    const numOr = (raw, fallback) => { const n = Number(raw); return raw === '' || !Number.isFinite(n) ? fallback : Math.round(n); };
+    const clampN = (v, min, max) => Math.min(max, Math.max(min, v));
+
+    let holdSnap = null, holdTid = null, holdIid = null;
+    const stopHold = () => {
+      clearTimeout(holdTid); clearInterval(holdIid); holdTid = holdIid = null;
+      if (holdSnap) { state.undo.push(holdSnap); if (state.undo.length > 35) state.undo.shift(); state.redo = []; holdSnap = null; render(); }
+    };
+    const holdStep = (btn, tick) => {
+      btn.addEventListener('pointerdown', e => {
+        if (btn.disabled) return;
+        e.preventDefault();
+        tick();
+        holdTid = setTimeout(() => { holdIid = setInterval(tick, 70); }, 380);
+        const up = () => { window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); stopHold(); };
+        window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+      });
+    };
+
+    const mouseTick = (ax, dir) => () => {
+      const s = state.selectedSlot, m = state.draft.mouse[s];
+      if (!m) return;
+      if (!holdSnap) holdSnap = clone(state.draft);
+      const v = clampN(axisGet(ax, m) + dir, 1, AX_MAX[ax]);
+      axisSet(ax, m, v);
+      const inp = document.getElementById(`pop-m${ax}`);
+      if (inp) inp.value = v;
+    };
+    document.querySelectorAll('[data-ax]').forEach(btn => holdStep(btn, mouseTick(btn.dataset.ax, Number(btn.dataset.dir))));
+    for (const ax of ['w', 'x']) {
+      document.getElementById(`pop-m${ax}`)?.addEventListener('change', e => {
+        const s = state.selectedSlot, m = state.draft.mouse[s];
+        if (!m) return;
+        const v = clampN(numOr(e.target.value, axisGet(ax, m)), 1, AX_MAX[ax]);
+        mutate(d => { axisSet(ax, d.mouse[s], v); });
       });
     }
     document.querySelectorAll('[data-cs]').forEach(el => el.addEventListener('click', () => {
@@ -1470,8 +1573,16 @@
       mutate(d => { d.cs[s] = c; });
     }));
 
-    document.getElementById('set-sleep')?.addEventListener('input', e => {
-      mutate(d => { d.sleep.con = Number(e.target.value); });
+    const sleepTick = dir => () => {
+      if (!holdSnap) holdSnap = clone(state.draft);
+      const v = clampN(state.draft.sleep.con + dir, 0, SLEEP_MAX);
+      state.draft.sleep.con = v;
+      const inp = document.getElementById('set-sleep');
+      if (inp) inp.value = v;
+    };
+    document.querySelectorAll('[data-sleep]').forEach(btn => holdStep(btn, sleepTick(Number(btn.dataset.sleep))));
+    document.getElementById('set-sleep')?.addEventListener('change', e => {
+      mutate(d => { d.sleep.con = clampN(numOr(e.target.value, d.sleep.con), 0, SLEEP_MAX); });
     });
     document.getElementById('btn-restore-fw')?.addEventListener('click', () => { state.confirmRestore = true; render(); });
     document.getElementById('btn-no-restore')?.addEventListener('click', () => { state.confirmRestore = false; render(); });
@@ -1514,6 +1625,8 @@
       const hid = CODE_TO_HID[e.code]; if (!hid) return;
       let fn = 0;
       if (e.ctrlKey) fn |= 0x01; if (e.shiftKey) fn |= 0x02; if (e.altKey) fn |= 0x04; if (e.metaKey) fn |= 0x08;
+      // 边界：录制的组合同样最多 2 个修饰键，超了不录入，继续监听
+      if (countMods(fn) > MOD_MAX) { notify(`修饰键最多选 ${MOD_MAX} 个，请重新录制`); return; }
       state.recording = false;
       const s = state.selectedSlot;
       mutate(d => { d.kb[s] = { fn, kb: [hid, 0, 0] }; });
@@ -1536,7 +1649,7 @@
       const st = await bridgeTr.probe();
       if (st) { await connectTo('bridge'); return; }
     }
-    await connectTo('demo');
+    // 没有本地桥就停在未连接状态，等用户点「本地桥」或「Web 蓝牙」。
     render();
   })();
 })();
