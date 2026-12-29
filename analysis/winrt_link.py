@@ -77,6 +77,13 @@ def mp_decode(d: bytes):
         if 0xA0 <= c <= 0xBF:
             n = c & 0x1F; s = d[i:i + n].decode("utf-8", "replace"); i += n; return s
         if c == 0xC0: return None
+        if c == 0xC4: n = d[i]; i += 1; v = bytes(d[i:i + n]); i += n; return v
+        if c == 0xC5:
+            n = struct.unpack_from(">H", d, i)[0]; i += 2
+            v = bytes(d[i:i + n]); i += n; return v
+        if c == 0xC6:
+            n = struct.unpack_from(">I", d, i)[0]; i += 4
+            v = bytes(d[i:i + n]); i += n; return v
         if c == 0xC2: return False
         if c == 0xC3: return True
         if c == 0xCC: v = d[i]; i += 1; return v
@@ -85,6 +92,9 @@ def mp_decode(d: bytes):
         if c == 0xD0: v = struct.unpack_from(">b", d, i)[0]; i += 1; return v
         if c == 0xD1: v = struct.unpack_from(">h", d, i)[0]; i += 2; return v
         if c == 0xD9: n = d[i]; i += 1; s = d[i:i + n].decode("utf-8", "replace"); i += n; return s
+        if c == 0xDA:
+            n = struct.unpack_from(">H", d, i)[0]; i += 2
+            s = d[i:i + n].decode("utf-8", "replace"); i += n; return s
         if c == 0xDC:
             n = struct.unpack_from(">H", d, i)[0]; i += 2
             return [rd() for _ in range(n)]

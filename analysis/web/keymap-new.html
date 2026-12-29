@@ -693,6 +693,9 @@
       if ((b & 0xF0) === 0x90) return readArr(b & 0x0F);
       if ((b & 0xE0) === 0xA0) return readStr(b & 0x1F);
       if (b === 0xC0) return null;
+      if (b === 0xC4) { const l = u8[pos++], d = u8.slice(pos, pos + l); pos += l; return d; }
+      if (b === 0xC5) { const l = dv.getUint16(pos); pos += 2; const d = u8.slice(pos, pos + l); pos += l; return d; }
+      if (b === 0xC6) { const l = dv.getUint32(pos); pos += 4; const d = u8.slice(pos, pos + l); pos += l; return d; }
       if (b === 0xC2) return false;
       if (b === 0xC3) return true;
       if (b === 0xC7) { const l = u8[pos++], t = u8[pos++], d = u8.slice(pos, pos + l); pos += l; return new Ext(t, d); }
@@ -703,6 +706,7 @@
       if (b === 0xD1) { const v = dv.getInt16(pos); pos += 2; return v; }
       if (b === 0xD2) { const v = dv.getInt32(pos); pos += 4; return v; }
       if (b === 0xD9) return readStr(u8[pos++]);
+      if (b === 0xDA) { const l = dv.getUint16(pos); pos += 2; return readStr(l); }
       if (b === 0xDC) { const l = dv.getUint16(pos); pos += 2; return readArr(l); }
       if (b === 0xDE) { const l = dv.getUint16(pos); pos += 2; return readMap(l); }
       throw new Error('Bad MsgPack 0x' + b.toString(16));
@@ -754,6 +758,33 @@
     setCs: cs => encode({ cmd: 'set_cs', map: SLOTS.map(({ slot }) => ({ key: new U16(slot), cs: new U16(cs[slot] || 0) })) }),
     setSleep: sl => encode({ cmd: 'set_sleep', map: [{ discon: new U8(sl.discon ?? 5), con: new U8(sl.con ?? 10) }] }),
     setRestore: () => encode({ cmd: 'set_restore' }),
+    keyTest: (enable, gk = 0) => encode({ cmd: 's_key_test', map: [{ sw: new U8(enable ? 1 : 0), gk: new U8(gk) }] }),
+    parseGkt: msg => {
+      if (!msg || msg.cmd !== 'g_kt') return null;
+      let m = msg.map;
+      if (Array.isArray(m)) m = m.find(x => x && typeof x === 'object') || {};
+      if (!m || typeof m !== 'object') return null;
+      const rk = m.key;
+      const codes = [];
+      if (rk instanceof Uint8Array) codes.push(...rk);
+      else if (Array.isArray(rk)) {
+        if (rk.some(x => !Number.isInteger(x))) return null;
+        codes.push(...rk);
+      } else if (rk == null) {
+        if (!['tr','l2','r2','lr','rr','lx','ly','rx','ry'].some(k => k in m)) return null;
+      } else return null;
+      const tr = Array.isArray(m.tr) ? m.tr : [];
+      const l2 = tr.length > 0 ? tr[0] : m.l2, r2 = tr.length > 1 ? tr[1] : m.r2;
+      if (typeof l2 === 'number' && l2 > 0) codes.push(8);
+      if (typeof r2 === 'number' && r2 > 0) codes.push(9);
+      const rawKeys = [], slots = [];
+      for (const c of codes) {
+        if (!rawKeys.includes(c)) rawKeys.push(c);
+        // 实体键码与槽位号一致；L3/R3/Fn/M2~M6 本机无槽位，忽略
+        if (SLOT_BY_ID[c] && !slots.includes(c)) slots.push(c);
+      }
+      return { rawKeys, slots };
+    },
     parseKb: msg => { const o = {}; for (const { slot } of SLOTS) o[slot] = { fn: 0, kb: [0,0,0] }; for (const it of msg?.map || []) { const d = it.kb instanceof Ext ? Array.from(it.kb.data) : [0,0,0]; o[it.key] = { fn: it.fn || 0, kb: [d[0]||0, d[1]||0, 0] }; } return o; },
     parseGp: msg => { const o = {}; for (const { slot } of SLOTS) o[slot] = slot; for (const it of msg?.map || []) o[it.key] = it.gp; return o; },
     parseMouse: msg => { const o = {}; for (const { slot } of SLOTS) o[slot] = { but:0, w:0, x:0, y:0 }; for (const it of msg?.map || []) o[it.key] = { but: it.but||0, w: it.w||0, x: it.x||0, y: it.y||0 }; return o; },
@@ -796,10 +827,59 @@
       if (d.timeout) throw new Error('固件响应超时');
       return fromHex(d.payload);
     }
-    async disconnect() {
+    async startInput(onInput, onEnd) {
+      this._cancelInputLoop();
+      const r = await fetch('/api/input/start', { method: 'POST' });
+      const d = await r.json();
+      if (d.disconnected) this.connected = false;
+      if (!d.ok) throw new Error(d.error || '开启按键定位失败');
+      this._inputSession = d.session;
+      this._inputSeq = d.seq;
+      this._onInput = onInput;
+      this._onInputEnd = onEnd;
+      this._inputRun = (this._inputRun || 0) + 1;
+      this._inputPollLoop(this._inputRun);
+    }
+    _cancelInputLoop() {
+      this._inputRun = (this._inputRun || 0) + 1;
+      this._inputSession = null;
+      this._onInput = null;
+      this._onInputEnd = null;
+    }
+    async _inputPollLoop(run) {
+      const sleep = ms => new Promise(r => setTimeout(r, ms));
+      while (this._inputRun === run && this._inputSession !== null) {
+        let d = null;
+        try {
+          const r = await fetch(`/api/input/poll?session=${this._inputSession}&after=${this._inputSeq}&wait=1.5`, { cache: 'no-store' });
+          d = await r.json();
+        } catch {
+          await sleep(500);
+          continue;
+        }
+        if (this._inputRun !== run || this._inputSession === null) return;
+        if (d.session !== this._inputSession || !d.active) {
+          this._cancelInputLoop();
+          onKeyLocateEnded();
+          return;
+        }
+        for (const ev of (d.events || [])) {
+          const fn = this._onInput;
+          if (fn) fn(ev);
+        }
+        this._inputSeq = d.seq;
+      }
+    }
+    async stopInput() {
+      this._cancelInputLoop();
+      try { await fetch('/api/input/stop', { method: 'POST' }); } catch {}
+    }
+    disconnect() {
       this.stopWatch();
-      await fetch('/api/close', { method: 'POST' });
+      this.stopInput();
+      fetch('/api/close', { method: 'POST' });
       this.connected = false;
+      return Promise.resolve();
     }
     startWatch(cb) {
       this.stopWatch();
@@ -813,17 +893,32 @@
     constructor() { this.mode = 'webble'; this.connected = false; this.asm = new Assembler(); this._pend = null; this.info = null; }
     async connect(acceptAll = false) {
       if (!navigator.bluetooth) throw new Error('当前浏览器不支持 Web Bluetooth');
+      let stage = '选择设备';
+      try {
+      console.info('[BLE] build=ble-diagnostics-20261216 entry=webble', new Date().toISOString());
       const opts = acceptAll
         ? { acceptAllDevices: true, optionalServices: [0xAE40, 0x180F] }
         : { filters: [{ namePrefix: 'IINE-' }, { namePrefix: 'IINE_' }, { namePrefix: 'IG05' }, { services: [0xAE40] }], optionalServices: [0xAE40, 0x180F] };
       this.device = await navigator.bluetooth.requestDevice(opts);
+      stage = '连接';
       const srv = await this.device.gatt.connect();
+      stage = '发现 AE40 服务';
       const svc = await srv.getPrimaryService(0xAE40);
+      stage = '发现 AE41 写特征';
       this.wr = await svc.getCharacteristic(0xAE41);
+      stage = '发现 AE42 通知特征';
       this.nt = await svc.getCharacteristic(0xAE42);
+      stage = '订阅通知';
       await this.nt.startNotifications();
       this.nt.addEventListener('characteristicvaluechanged', e => {
-        const msg = this.asm.feed(new Uint8Array(e.target.value.buffer));
+        const raw = this.asm.feed(new Uint8Array(e.target.value.buffer));
+        if (!raw) return;
+        let msg = null;
+        try { msg = decode(raw); } catch {}
+        if (msg && msg.cmd === 'g_kt') {
+          if (this._onInput) { const ev = V1.parseGkt(msg); if (ev) this._onInput(ev); }
+          return;
+        }
         if (msg && this._pend) { const fn = this._pend; this._pend = null; fn(msg); }
       });
       let bat = null;
@@ -831,6 +926,13 @@
       this.connected = true;
       this.info = { name: this.device.name || 'IINE BLE', battery: bat, chunk: 16 };
       return this.info;
+      } catch (e) {
+        this.connected = false;
+        if (this.device?.gatt?.connected) this.device.gatt.disconnect();
+        this.wr = this.nt = null;
+        console.error('[BLE]', { stage, name: this.device?.name, error: e });
+        throw new Error(stage + '失败：' + e.name + ': ' + e.message);
+      }
     }
     async send(bytes, { nowait = false, timeout = 5 } = {}) {
       const frames = buildFrames(bytes, 16);
@@ -841,7 +943,15 @@
       for (const f of frames) await this.wr.writeValueWithoutResponse(f);
       return p ? await p : null;
     }
-    async disconnect() { if (this.device?.gatt?.connected) this.device.gatt.disconnect(); this.connected = false; }
+    async startInput(onInput) {
+      this._onInput = onInput;
+      try { await this.send(V1.keyTest(true, 0), { timeout: 0.4 }); } catch {}
+    }
+    async stopInput() {
+      this._onInput = null;
+      try { await this.send(V1.keyTest(false, 0), { nowait: true }); } catch {}
+    }
+    async disconnect() { this._onInput = null; if (this.device?.gatt?.connected) this.device.gatt.disconnect(); this.connected = false; }
   }
 
   function makeFactory() {
@@ -878,6 +988,10 @@
     diff: { open: false, running: false, logs: [], done: false },
     confirmRestore: false,
     toast: '',
+    keyLocate: false,
+    keyLocateBusy: false,
+    keyLocateHint: '',
+    keyLocatePress: '',
   };
   if (!COLORWAY_MAP[state.colorway]) state.colorway = 'retro_purple';
   document.documentElement.dataset.theme = state.theme;
@@ -972,8 +1086,75 @@
     state.undo = []; state.redo = [];
   }
 
+  // === 按键定位：发 s_key_test 进入测试态，按实体手柄键自动弹出该槽位的配置气泡（不做按键测试页） ===
+  let keyLocPrev = new Set();
+
+  function onKeyLocateEnded() {
+    if (!state.keyLocate) return;
+    state.keyLocate = false;
+    state.keyLocateHint = '';
+    state.keyLocatePress = '';
+    keyLocPrev = new Set();
+    render();
+  }
+
+  function handleLocatedKey(ev) {
+    if (!state.keyLocate || state.diff.open || state.confirmRestore) return;
+    const cur = new Set((ev && ev.slots) || []);
+    // 上升沿触发：按住不重复弹，松开再按才切换；按住 A 再按 B 时切到 B
+    const fresh = [...cur].filter(s => !keyLocPrev.has(s) && SLOT_BY_ID[s]);
+    keyLocPrev = cur;
+    if (!fresh.length) return;
+    const slot = fresh[0];
+    state.recording = false;
+    state.swapWait = null;
+    if (state.tab === 'other') state.tab = 'kb';
+    state.selectedSlot = slot;
+    state.keyLocatePress = SLOT_BY_ID[slot].hint;
+    render();
+  }
+
+  async function startKeyLocate() {
+    if (state.keyLocateBusy) return;
+    if (!state.transport || !state.transport.connected) { notify('请先连接手柄'); return; }
+    state.keyLocateBusy = true;
+    render();
+    try {
+      keyLocPrev = new Set();
+      await state.transport.startInput(handleLocatedKey, onKeyLocateEnded);
+      state.keyLocate = true;
+      const ver = state.fwInfo && state.fwInfo.version;
+      state.keyLocateHint = (typeof ver === 'number' && ver < 0x1800)
+        ? `按下手柄按键即可定位（当前固件 0x${ver.toString(16)} 可能不支持，官方需 ≥ 0x1800）`
+        : '按下手柄上的按键，自动弹出它的配置';
+    } catch (e) {
+      state.keyLocate = false;
+      state.keyLocateHint = '';
+      notify(`按键定位开启失败：${e.message}`);
+    } finally {
+      state.keyLocateBusy = false;
+      render();
+    }
+  }
+
+  async function stopKeyLocate(silent = false) {
+    state.keyLocate = false;
+    state.keyLocateHint = '';
+    state.keyLocatePress = '';
+    keyLocPrev = new Set();
+    try { if (state.transport?.stopInput) await state.transport.stopInput(); } catch {}
+    if (!silent) render();
+  }
+
+  window.addEventListener('pagehide', () => {
+    if (state.keyLocate && state.transport === bridgeTr) {
+      try { navigator.sendBeacon('/api/input/stop', ''); } catch {}
+    }
+  });
+
   async function connectTo(kind) {
     try {
+      if (state.keyLocate) await stopKeyLocate(true);
       if (state.transport) await state.transport.disconnect();
       const tr = kind === 'bridge' ? bridgeTr : bleTr;
       state.devInfo = await tr.connect();
@@ -990,6 +1171,8 @@
     if (!state.transport) return;
     const dirty = dirtyTables();
     if (!dirty.length) return;
+    const resumeLocate = state.keyLocate;
+    if (resumeLocate) await stopKeyLocate(true);
     const t0 = performance.now();
     state.diff.running = true;
     state.diff.logs = [{ text: `待写入表：${dirty.join(', ')}` }];
@@ -1031,7 +1214,8 @@
       state.diff.logs.push({ text: `写入异常：${e.message}`, ok: false });
     } finally {
       state.diff.running = false;
-      render();
+      if (resumeLocate && state.transport?.connected) await startKeyLocate();
+      else render();
     }
   }
 
@@ -1306,6 +1490,9 @@
         <div class="cap-group">
           <span class="cap-meta">方向握姿：</span>
           ${DPAD_LAYOUTS.map(l => `<button class="btn btn-chip ${dpadActive() === l.key ? 'active' : ''}" data-dpad="${l.key}">${l.label}</button>`).join('')}
+          <span style="width:1px;height:18px;background:var(--border);margin:0 3px"></span>
+          <button class="btn btn-chip ${state.keyLocate ? 'active' : ''}" id="btn-key-locate" ${state.keyLocateBusy || !state.transport?.connected ? 'disabled' : ''}>${state.keyLocateBusy ? '开启中…' : (state.keyLocate ? '退出按键定位' : '按键定位')}</button>
+          ${state.keyLocate ? `<span class="cap-meta">${esc(state.keyLocateHint)}${state.keyLocatePress ? ` · 当前：<strong>${esc(state.keyLocatePress)}</strong>` : ''}</span>` : ''}
         </div>
         <div class="cap-group">
           ${state.tab === 'pad' ? `
@@ -1344,7 +1531,7 @@
         ` : `
           ${renderRetroSvg()}
           ${renderPopover()}
-          <div class="stage-hint">支持 Ctrl+Z 撤销 / Ctrl+Y 重做 · 顶部可随时切换 10 款官方机身配色</div>
+          <div class="stage-hint">支持 Ctrl+Z 撤销 / Ctrl+Y 重做</div>
         `}
       </main>
 
@@ -1484,6 +1671,10 @@
       state.gpMode = el.dataset.gpmode; state.swapWait = null; render();
     }));
 
+    document.getElementById('btn-key-locate')?.addEventListener('click', () => {
+      if (state.keyLocate) stopKeyLocate(); else startKeyLocate();
+    });
+
     document.getElementById('pop-close')?.addEventListener('click', () => { state.selectedSlot = null; state.recording = false; render(); });
     document.getElementById('pop-factory')?.addEventListener('click', () => {
       const f = makeFactory(), s = state.selectedSlot;
@@ -1591,6 +1782,7 @@
     document.getElementById('btn-no-restore')?.addEventListener('click', () => { state.confirmRestore = false; render(); });
     document.getElementById('btn-yes-restore')?.addEventListener('click', async () => {
       if (!state.transport) return;
+      if (state.keyLocate) await stopKeyLocate(true);
       await state.transport.send(V1.setRestore(), { nowait: true });
       await new Promise(r => setTimeout(r, 420));
       await syncBaseline(state.transport);

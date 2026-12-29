@@ -21,7 +21,7 @@ Windows 上已经被系统连着的手柄不再广播，Web Bluetooth 的 `reque
     python bridge.py --addr F8:B4:9A:CC:71:CE
     python bridge.py --no-auto            # 只起服务，等网页点「连接」
 
-浏览器打开 http://127.0.0.1:8848/keymap.html
+浏览器打开 http://127.0.0.1:8848/keymap-new.html（旧版 keymap.html 仍可直接访问）
 """
 import argparse
 import asyncio
@@ -34,9 +34,38 @@ import sys
 import threading
 import time
 import traceback
+import hashlib
+from dataclasses import dataclass, asdict
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 import winrt_link as W
+
+BUILD_ID = 'ble-diagnostics-20261216'
+# Frozen builds use the executable timestamp; source runs include a content hash.
+if not getattr(sys, 'frozen', False):
+    with open(__file__, 'rb') as _source:
+        BUILD_ID += '-' + hashlib.sha256(_source.read()).hexdigest()[:10]
+else:
+    BUILD_ID += '-' + str(int(os.path.getmtime(sys.executable)))
+
+
+@dataclass
+class Candidate:
+    addr: str
+    source: str
+    name: str = ''
+    address_type: str | None = None
+    connectable: bool | None = None
+    manufacturer_data: dict | None = None
+    seen_at: float | None = None
+    rssi: int = -999
+
+
+def require_success(result, stage):
+    status = getattr(result, 'status', result)
+    if int(status) != 0:
+        raise RuntimeError(f'{stage}: status={getattr(status, "name", status)}({int(status)}), protocol_error={getattr(result, "protocol_error", None)}')
+    return result
 
 FROZEN = getattr(sys, "frozen", False)
 # 只读资源（网页）：单文件 exe 会被解到 _MEIPASS，源码运行时就在脚本旁边
@@ -44,15 +73,12 @@ BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 # 可写状态（地址缓存）：放 exe 所在目录，不放临时解包目录
 APP_DIR = os.path.dirname(sys.executable) if FROZEN else os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
-# App 实证（JoyMiManager.<clinit>）：currentMtu = 0x17 = 23，不主动 requestMtu，
+# 初始 MTU 为 23；App 建链后请求 517，Windows 使用系统协商值。
 # 每片净载荷 = MTU - 7 = 16，帧长 4+16 = 20 = MTU-3，正好卡在写入上限。
 # 原来用 20 会写出 24 字节的帧，MTU 只有 23 时直接超限。
 DEFAULT_CHUNK = 16
 
-# 手柄在不同模式下的广播名完全不同，地址也会变（Switch 模式是随机地址）：
-#   IINE_mouse / IINE-Keyboard → F8:B4:9A:CC:71:CE（静态）
-#   IG05 Gamepad(BLE)          → 47:11:7B:FE:2C:3A 这类随机地址
-# 所以不能写死地址，每次连之前按名字扫一遍。
+# 同一手柄可能广播多个身份。地址类型取自实际广播，不从名称或 MAC 位推断。
 GAMEPAD_HINTS = ("iine", "ig05", "gamepad", "controller", "良值")
 
 # App 认设备的真正依据（JoyMiProductRegistry.<clinit>）：
@@ -73,6 +99,21 @@ def _rssi(d):
 
 
 ADDR_CACHE = os.path.join(APP_DIR, ".bridge_addr")
+
+# 进程内「这个地址刚失败过」的短名单：切档后配对表里会留着好几条 IINE_mouse，
+# 没有它的话 resolve 每轮都会把同一个死地址再交上去，白撞到天荒地老。
+_BAD: dict[str, float] = {}
+BAD_TTL = 180.0
+
+
+def _mark_bad(addr: str):
+    if addr:
+        _BAD[addr] = time.time()
+
+
+def _addr_ok(addr: str) -> bool:
+    t = _BAD.get(addr)
+    return not (t and (time.time() - t) < BAD_TTL)
 
 
 def _load_last_addr():
@@ -136,19 +177,171 @@ def _expect_resp(payload) -> str | None:
     return ("ret_" + tail) if head in ("get", "set") else None
 
 
+# ---------------------------------------------------------------- 按键定位（s_key_test / g_kt）
+# 与良值 2.0.8 原生层一致：{cmd:"s_key_test", map:[{sw:u8, gk:u8}]}，PID 2001 只走 gk=0。
+# 实体键码与 V1 槽位号一致（O2.<clinit>）：0=A 1=B 3=X 4=Y 6=L 7=R 8=ZL 9=ZR
+# 10=− 11=+ 12=Home 15=CAP 16~19=方向 23=M1（13/14=L3/R3、22=Fn、24~28=M2~M6 本机无对应槽位，忽略）。
+
+GKT_VALID_SLOTS = frozenset((0, 1, 3, 4, 6, 7, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 23))
+INPUT_COND = threading.Condition()
+INPUT_EVENTS = collections.deque(maxlen=256)
+INPUT_SEQ = 0
+INPUT_SESSION = 0
+
+
+def build_key_test(enable: bool, gk: int = 0) -> bytes:
+    inner = (bytes([0x82])
+             + W.mp_str("sw") + bytes([0xCC, 1 if enable else 0])
+             + W.mp_str("gk") + bytes([0xCC, gk & 0xFF]))
+    return (bytes([0x82])
+            + W.mp_str("cmd") + W.mp_str("s_key_test")
+            + W.mp_str("map") + bytes([0x91]) + inner)
+
+
+def parse_gkt(msg: dict):
+    """把 g_kt 解码成 {raw_keys, slots}；既支持 map 字典也支持 [map]，key 支持 bin(bytes) 或数组。"""
+    if not isinstance(msg, dict) or msg.get("cmd") != "g_kt":
+        return None
+    m = msg.get("map")
+    if isinstance(m, list):
+        m = next((x for x in m if isinstance(x, dict)), {})
+    if not isinstance(m, dict):
+        return None
+    raw_key = m.get("key")
+    codes = []
+    if isinstance(raw_key, (bytes, bytearray, memoryview)):
+        codes = [int(b) for b in raw_key]
+    elif isinstance(raw_key, list):
+        if any(not isinstance(x, int) or isinstance(x, bool) for x in raw_key):
+            return None
+        codes = list(raw_key)
+    elif raw_key is None:
+        # 官方 O2.b：没有 key 字段时至少要带一个扳机/轴字段
+        if not any(k in m for k in ("tr", "l2", "r2", "lr", "rr", "lx", "ly", "rx", "ry")):
+            return None
+    else:
+        return None
+
+    # 扳机模拟量 > 0 视为按下 ZL / ZR（官方解析器同款兜底）
+    tr = m.get("tr") if isinstance(m.get("tr"), list) else []
+    l2 = tr[0] if len(tr) > 0 and isinstance(tr[0], (int, float)) else m.get("l2")
+    r2 = tr[1] if len(tr) > 1 and isinstance(tr[1], (int, float)) else m.get("r2")
+    if isinstance(l2, (int, float)) and not isinstance(l2, bool) and l2 > 0:
+        codes.append(8)
+    if isinstance(r2, (int, float)) and not isinstance(r2, bool) and r2 > 0:
+        codes.append(9)
+
+    raw_keys, slots = [], []
+    for c in codes:
+        if c not in raw_keys:
+            raw_keys.append(c)
+        if c in GKT_VALID_SLOTS and c not in slots:
+            slots.append(c)
+    return {"raw_keys": raw_keys, "slots": slots}
+
+
+def _bump_input_session():
+    """更换一轮输入会话并唤醒所有长轮询（前端据 session 变化丢弃旧游标）。"""
+    global INPUT_SESSION
+    with INPUT_COND:
+        INPUT_SESSION += 1
+        INPUT_EVENTS.clear()
+        INPUT_COND.notify_all()
+
+
+def _push_input_event(ev):
+    global INPUT_SEQ
+    with INPUT_COND:
+        INPUT_SEQ += 1
+        INPUT_EVENTS.append({"seq": INPUT_SEQ, "ts": round(time.time(), 3), **ev})
+        INPUT_COND.notify_all()
+
+
+def _ble_paired_from_registry() -> list[tuple[str, str]]:
+    """注册表版配对表：HKLM\\...\\BTHPORT\\Parameters\\Devices。
+
+    键名就是 MAC 去掉冒号的正序十六进制（`586371aa5176` → 58:63:71:AA:51:76），
+    `Name` 是 REG_BINARY（这台机器上是单字节 ASCII），不是普通字符串。
+
+    为什么要它：winrt-runtime 3.x 里 `DeviceInformation.find_all_async` 的
+    重载签名变了，传几个参数都报 `TypeError: Invalid parameter count`，
+    整条配对表兜底直接失效（鼠标档连 Windows 后不广播，就再也找不到设备）。
+    注册表这条路不依赖那套 API，稳定得多。
+    """
+    out: list[tuple[str, str]] = []
+    rows: list[tuple[int, str, str]] = []
+    try:
+        import winreg
+    except ImportError:
+        return out
+    path = r"SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Devices"
+    try:
+        root = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path)
+    except OSError:
+        return out
+    with root:
+        i = 0
+        while True:
+            try:
+                sub = winreg.EnumKey(root, i)
+            except OSError:
+                break
+            i += 1
+            if len(sub) != 12:
+                continue
+            try:
+                raw = bytes.fromhex(sub)
+            except ValueError:
+                continue
+            # 键名就是 MAC 去掉冒号的正序十六进制（`586371aa5176` →
+            # 58:63:71:AA:51:76），和 PnP 里的 `BTHLE\DEV_586371AA5176` 一致。
+            # 别按小端反转 —— 2026-12-06 就是这么把地址搞反、连接一直打不开的。
+            mac = ":".join(f"{b:02X}" for b in raw)
+            name = ""
+            last = 0
+            try:
+                with winreg.OpenKey(root, sub) as k:
+                    val, _typ = winreg.QueryValueEx(k, "Name")
+                    if isinstance(val, (bytes, bytearray)):
+                        raw_b = bytes(val)
+                        # 实测这台机器上存的是**单字节 ASCII**（b'IINE_mouse'），
+                        # 按 utf-16 读会得到「䥉䕎浟畯敳」这种 CJK 乱码。
+                        # 但别的系统可能真是 UTF-16LE（一半字节是 00），按密度区分。
+                        if raw_b and raw_b.count(0) * 2 >= len(raw_b):
+                            name = raw_b.decode("utf-16-le", "ignore").rstrip("\x00")
+                        else:
+                            name = raw_b.decode("utf-8", "ignore").rstrip("\x00")
+                    elif isinstance(val, str):
+                        name = val
+                    # LastConnected 是 FILETIME（int）：同一手柄切档会留下多条
+                    # IINE_mouse 记录，只有最新的那条是活的，靠它排序。
+                    try:
+                        v, _t = winreg.QueryValueEx(k, "LastConnected")
+                        last = int(v) if isinstance(v, int) else 0
+                    except OSError:
+                        last = 0
+            except OSError:
+                pass
+            rows.append((last, name, mac))
+    rows.sort(key=lambda r: -r[0])
+    return [(name, mac) for _last, name, mac in rows]
+
+
 async def _paired_addrs() -> list[tuple[str, str]]:
     """Windows 已配对的 **BLE** 设备（name, mac）。2 秒内出不了结果就当没有。
 
     用途：鼠标档（IINE_mouse）连上 Windows 后**不再广播**，扫描一无所获，
     但系统里的配对记录还在 —— 这是唯一能自动找回它的路。
 
-    坑：`find_all_async` 的第二个参数 `additional_properties` 传 None 会静默
-    返回 0 条（实测），必须传空列表 `[]`。
+    两条来源按可靠性排：注册表（不依赖 Runtime 版本）→ DeviceInformation
+    （老环境能用，winrt 3.x 会抛 TypeError，留给 except 兜住）。
 
     另注意手柄切到 Switch 模式后是被当成**经典蓝牙 HID**（BTHENUM\\DEV_xxx，
-    名字 Pro Controller）连着的，不在这个列表里，也没有 AE40。
+    名字 Pro Controller）的身份不等于配置用 BLE 身份，不能据此判断有无 AE40。
     """
-    out = []
+    out = _ble_paired_from_registry()
+    if out:
+        return out
     try:
         from winrt.windows.devices.bluetooth import BluetoothLEDevice
         from winrt.windows.devices.enumeration import DeviceInformation, DeviceInformationKind
@@ -168,139 +361,86 @@ async def _paired_addrs() -> list[tuple[str, str]]:
     return out
 
 
-async def _has_joymi(addr: str, timeout: float = 3.5) -> bool:
-    """能不能在这个地址上看到 0xAE40 服务。用来确认一台无名设备到底是不是手柄。"""
-    from winrt.windows.devices.bluetooth import BluetoothLEDevice
+async def _gatt_services(dev, cache=None):
+    """按缓存模式取 GATT 服务表，兼容两代 pywinrt。
 
-    async def probe():
-        mac = int(addr.replace(":", ""), 16)
-        dev = await BluetoothLEDevice.from_bluetooth_address_async(mac)
-        if dev is None:
-            return False
-        try:
-            for s in (await dev.get_gatt_services_async()).services:
-                if str(s.uuid).lower() == W.JOYMI_SVC:
-                    return True
-        finally:
-            try:
-                dev.close()
-            except Exception:
-                pass
-        return False
-
-    try:
-        return await asyncio.wait_for(probe(), timeout)
-    except Exception:
-        return False
-
-
-async def resolve_addr(hint: str | None = None, fresh: bool = False) -> tuple[str, bool] | tuple[None, bool]:
-    """返回 (要连的 MAC, 这个地址是不是刚从扫描拿到的)；扫不到返回 (None, False)。
-
-    优先级：显式地址 → **扫描** → 上次连成功的地址 → 配对表 → None。
-
-    为什么扫描第一（2026-11-07 两次踩坑后的结论）：**每次切档手柄都会换 BLE 地址**，
-    缓存文件和配对表里躺着的都是上一个档的旧记录。先按旧地址连，不仅必然失败，
-    还会把它交给 WinRT 去解析 —— 这个调用会占住事件循环几十秒，导致后面的扫描
-    排不上队，整轮连接直接作废（实测死地址能让启动连接卡到 76 秒还没动静）。
-    能扫到广播说明设备此刻就在广播、地址新鲜，这才是唯一该优先信的信号。
-
-    扫描之后的回落顺序：上次成功的地址（鼠标档连上 Windows 后不广播，这是主要场景）
-    → 配对表里名字像手柄的 → 配对表里带 AE40 的无名设备。
-    Switch 档是经典蓝牙、不在 BLE 配对表里，只能靠扫描找带 ig05 标识的广播。
+    winrt-runtime 2.x 只有一个重载 `get_gatt_services_async(cache)`；
+    3.x 把它拆成了两个方法，带 cache 的那个叫
+    `get_gatt_services_with_cache_mode_async(cache)` —— 再往老名字里塞参数会抛
+    `TypeError: Invalid parameter count`，表现成「一连接就失败」。
     """
-    if hint and hint.lower() not in ("auto", "", "none"):
-        return hint, False
-    # 缓存地址不再作为第一选择。每次切档手柄都会换 BLE 地址，缓存里那个很可能
-    # 已经死了，拿它去连要白等十几秒（而且它还会占着 WinRT，把后面的扫描堵住）。
-    # 只在「扫描确实找不到广播」时才回退到它 —— 见下面 fallback。
-    last = None if fresh else _load_last_addr()
+    if cache is None:
+        return await dev.get_gatt_services_async()
+    fn = getattr(dev, "get_gatt_services_with_cache_mode_async", None)
+    if fn is not None:
+        return await fn(cache)
+    return await dev.get_gatt_services_async(cache)
 
-    # 先把配对表和扫描都准备好，真正决定顺序在下面：
-    # 「能扫到」> 「配对表」。设备在广播说明它没被别的主机占着、地址是新鲜的。
-    pair = await _paired_addrs()
 
-    try:
-        from bleak import BleakScanner
-
-        async def _scan_once():
-            raw = await BleakScanner.discover(timeout=3.5, return_adv=True)
-            items = list(raw.values()) if isinstance(raw, dict) else [(d, None) for d in raw]
-            return [d for d, _ in items], {d.address: a for d, a in items}
-
-        devs, adv_of = await _scan_once()
-        if not devs:
-            # 进程刚起来时蓝牙栈还没热，第一次扫描经常一台都扫不到
-            # （实测启动瞬间「附近 0 个 BLE 设备」），这时要是直接回退到缓存地址，
-            # 就等于拿一个过期的地址白撞一轮。等一秒再扫一次。
-            print("[桥] 第一次扫描一台都没扫到（蓝牙栈还在初始化），1 秒后重试")
-            await asyncio.sleep(1.0)
-            devs, adv_of = await _scan_once()
-
-        def _rssi_of(d):
-            a = adv_of.get(d.address)
-            r = getattr(a, "rssi", None) if a is not None else None
-            return r if r is not None else _rssi(d)
-
-        def _is_joymi(d):
-            """和 App 一样：厂商广播数据（AD 0xFF）里找 ig05 标识。"""
-            a = adv_of.get(d.address)
-            md = getattr(a, "manufacturer_data", None) or {}
-            for v in md.values():
-                try:
-                    if JOYMI_SCAN_ID in bytes(v).lower():
-                        return True
-                except Exception:
-                    continue
-            return False
-
-        tagged = [d for d in devs if _is_joymi(d)]
-        named = [d for d in devs
-                 if any(h in (d.name or "").lower() for h in GAMEPAD_HINTS)]
-        unnamed = [d for d in devs if not d.name]
-        tagged.sort(key=lambda d: -_rssi_of(d))
-        named.sort(key=lambda d: -_rssi_of(d))
-        unnamed.sort(key=lambda d: -_rssi_of(d))
-
-        if tagged:
-            d = tagged[0]
-            print(f"[桥] 厂商数据含 ig05：{d.name!r}  {d.address}  rssi={_rssi_of(d)}")
-            return d.address, True
-        if named:
-            d = named[0]
-            print(f"[桥] 按名字扫描到 {d.name!r}  {d.address}  rssi={_rssi_of(d)}")
-            return d.address, True
-        for d in unnamed[:2]:
-            if await _has_joymi(d.address):
-                print(f"[桥] 无名设备 {d.address} 上有 AE40，判定为手柄")
-                return d.address, True
-        print(f"[桥] 扫了 3.5 秒没找到手柄（附近 {len(devs)} 个 BLE 设备，"
-              f"{len(unnamed)} 个无名、{len(tagged)} 个带 ig05 标识）")
-
-        # 扫不到广播时，先回退到「上次连成功的地址」：鼠标档连上 Windows 后
-        # 就不再广播了，这是最常见的场景。放在扫描之后，就不会再出现
-        # 「抱着一个已经作废的地址空转」
+async def resolve_candidates(hint=None, fresh=False):
+    """历史身份只做候选；fresh 必须重新扫描。"""
+    if not fresh:
+        candidates = []
+        if hint and hint.lower() not in ('auto', '', 'none'):
+            candidates.append(Candidate(hint.upper(), 'explicit'))
+        for name, mac in await _paired_addrs():
+            if any(h in name.lower() for h in ('iine', 'ig05', '良值')):
+                candidates.append(Candidate(mac.upper(), 'paired', name))
+        last = _load_last_addr()
         if last:
-            print(f"[桥] 没扫到广播，改用上次的地址 {last}")
-            return last, False
+            candidates.append(Candidate(last.upper(), 'cache'))
+        return list({c.addr: c for c in reversed(candidates)}.values())[::-1]
 
-        # 再看配对表：只认名字像手柄的，别乱连别的设备。
-        for name, mac in pair:
-            if name and any(h in name.lower() for h in GAMEPAD_HINTS):
-                print(f"[桥] 没扫到广播，改用配对表里的 {name!r}  {mac}")
-                return mac, False
+    from winrt.windows.devices.bluetooth.advertisement import (
+        BluetoothLEAdvertisementWatcher, BluetoothLEScanningMode)
+    found = {}
+    loop = asyncio.get_running_loop()
 
-        # 最后才探配对表里的无名设备
-        for name, mac in pair:
-            if not name and await _has_joymi(mac):
-                print(f"[桥] 已配对的无名设备 {mac} 上有 AE40，判定为手柄")
-                return mac, False
-        print("[桥] 找不到可连的手柄。注意：Switch 模式 / 经典蓝牙的「Pro Controller」"
-              "不在 BLE 里，读不到改键配置，要把手柄拨到鼠标档或切回私有（配置）模式。")
-    except Exception as e:
-        print(f"[桥] 扫描失败：{type(e).__name__}: {e}")
-    return None, False
+    def received(_sender, args):
+        # Copy WinRT data on the callback thread; merge only on the event loop.
+        at = {0: 'public', 1: 'random'}.get(int(args.bluetooth_address_type))
+        candidate = Candidate(
+            ':'.join(f'{v:02X}' for v in args.bluetooth_address.to_bytes(6, 'big')),
+            'scan', args.advertisement.local_name or '', at,
+            None if int(args.advertisement_type) == 4 else bool(args.is_connectable),
+            {str(d.company_id): bytes(d.data).hex() for d in args.advertisement.manufacturer_data},
+            time.time(), args.raw_signal_strength_in_dbm)
+        loop.call_soon_threadsafe(merge_advertisement, found, candidate)
 
+    watcher = BluetoothLEAdvertisementWatcher()
+    watcher.scanning_mode = BluetoothLEScanningMode.ACTIVE
+    token = watcher.add_received(received)
+    try:
+        watcher.start()
+        await asyncio.sleep(3.5)
+    finally:
+        watcher.stop()
+        watcher.remove_received(token)
+    candidates = [c for c in found.values() if is_target(c)]
+    candidates.sort(key=lambda c: (not is_tagged(c), -c.rssi))
+    for c in candidates:
+        print('[桥] 当前广播 ' + json.dumps(asdict(c), ensure_ascii=False))
+    return [c for c in candidates if c.connectable is not False]
+
+
+def is_tagged(candidate):
+    return any(JOYMI_SCAN_ID in bytes.fromhex(v).lower()
+               for v in (candidate.manufacturer_data or {}).values())
+
+
+def is_target(candidate):
+    return is_tagged(candidate) or any(h in candidate.name.lower() for h in GAMEPAD_HINTS)
+
+
+def merge_advertisement(found, candidate):
+    key = (candidate.addr, candidate.address_type)
+    old = found.get(key)
+    if old:
+        candidate.name = candidate.name or old.name
+        candidate.manufacturer_data = {**(old.manufacturer_data or {}), **(candidate.manufacturer_data or {})}
+        if candidate.connectable is None:
+            candidate.connectable = old.connectable
+    found[key] = candidate
 
 
 # ---------------------------------------------------------------- BLE 设备
@@ -338,6 +478,9 @@ class Device:
 
     def __init__(self, addr: str, chunk: int = DEFAULT_CHUNK):
         self.addr = addr
+        self.candidate = None
+        self.diagnostics = collections.deque(maxlen=40)
+        self.services = []
         self.chunk = chunk
         self.dev = None
         self.rx = None
@@ -355,6 +498,10 @@ class Device:
         self.last_error = None      # 最近一次失败原因，网页上直接显示
         self._on_changed = None
         self._token = None
+        self.resp_q = None
+        self._reader_task = None
+        self.input_active = False
+        self.input_last_poll = 0.0
 
     def _release(self, close_dev: bool = True):
         """彻底放开当前连接。
@@ -388,7 +535,26 @@ class Device:
         self._on_changed = None
         self._token = None
 
+        rt, self._reader_task = self._reader_task, None
+        if rt is not None and not rt.done():
+            lp = self._loop
+            if lp is not None and lp.is_running():
+                try:
+                    lp.call_soon_threadsafe(rt.cancel)
+                except Exception:
+                    pass
+        self.resp_q = None
+        if self.input_active:
+            self.input_active = False
+            _bump_input_session()
+
         self.rx = self.tx = self.bat = None
+        for service in self.services:
+            try:
+                service.close()
+            except Exception:
+                pass
+        self.services = []
         sess, self.sess = self.sess, None
         if sess is not None:
             try:
@@ -407,6 +573,7 @@ class Device:
                     break
         self.got = None
         self.battery = None
+        self.mtu = None
 
         if close_dev and dev is not None:
             try:
@@ -418,8 +585,13 @@ class Device:
         del tx, dev, handler, token
         gc.collect()
 
+    def log_stage(self, stage, **details):
+        row = dict(time=time.time(), stage=stage, addr=self.addr, **details)
+        self.diagnostics.append(row)
+        print('[桥] ' + json.dumps(row, ensure_ascii=False))
+
     async def connect(self, attempts: int = 3, force_uncached: bool = False):
-        from winrt.windows.devices.bluetooth import BluetoothLEDevice, BluetoothCacheMode
+        from winrt.windows.devices.bluetooth import BluetoothLEDevice, BluetoothCacheMode, BluetoothAddressType
         from winrt.windows.devices.bluetooth.genericattributeprofile import (
             GattClientCharacteristicConfigurationDescriptorValue as CCCD)
 
@@ -439,11 +611,25 @@ class Device:
                 await asyncio.sleep(0.8 * attempt)
             dev = None
             try:
-                dev = await BluetoothLEDevice.from_bluetooth_address_async(mac)
+                started = time.monotonic()
+                c = self.candidate or Candidate(self.addr, 'unknown')
+                self.log_stage('open', candidate=asdict(c))
+                if c.address_type is not None:
+                    at = BluetoothAddressType.RANDOM if c.address_type == 'random' else BluetoothAddressType.PUBLIC
+                    dev = await BluetoothLEDevice.from_bluetooth_address_async(mac, at)
+                else:
+                    dev = await BluetoothLEDevice.from_bluetooth_address_async(mac)
                 if dev is None:
                     raise RuntimeError(
                         f"打不开设备 {self.addr}（不在范围内 / 已关机休眠 / 被别的设备连着）")
-                self.name = dev.name if dev.name else self.name
+                self.dev = dev
+                self.name = dev.name if dev.name else c.name
+                self.log_stage('session', connection_status=int(dev.connection_status))
+                from winrt.windows.devices.bluetooth.genericattributeprofile import GattSession
+                self.sess = await asyncio.wait_for(GattSession.from_device_id_async(dev.bluetooth_device_id), 5)
+                if self.sess is None:
+                    raise RuntimeError('session: 无法创建 GATT 会话')
+                self.sess.maintain_connection = True
 
                 # 第 1 次走缓存（快）；失败后强制 UNCACHED 重新发现服务，
                 # 否则 Windows 会把上一次的（空）服务表直接还回来。
@@ -451,15 +637,23 @@ class Device:
                 # 存的是上一次（连不上时）的空表，走 CACHED 永远读到 0 个服务。
                 use_uncached = force_uncached or attempt > 1
                 cache = BluetoothCacheMode.UNCACHED if use_uncached else BluetoothCacheMode.CACHED
-                res = await dev.get_gatt_services_async(cache)
+                self.log_stage('services_start', cache=str(cache))
+                res = await asyncio.wait_for(_gatt_services(dev, cache), 12)
                 svcs = list(res.services)
+                self.services = svcs
+                self.log_stage('services', status=str(res.status),
+                               protocol_error=getattr(res, 'protocol_error', None),
+                               connection_status=int(dev.connection_status),
+                               uuids=[str(s.uuid) for s in svcs],
+                               elapsed=round(time.monotonic() - started, 3))
+                require_success(res, 'services')
 
                 rx = tx = bat = None
                 for s in svcs:
                     u = str(s.uuid).lower()
                     if u.startswith("0000180f"):           # Battery Service
                         try:
-                            cs = (await s.get_characteristics_async()).characteristics
+                            cs = require_success(await asyncio.wait_for(s.get_characteristics_async(), 8), 'battery_characteristics').characteristics
                             if cs:
                                 bat = cs[0]
                         except Exception:
@@ -467,7 +661,10 @@ class Device:
                         continue
                     if u != W.JOYMI_SVC:
                         continue
-                    for c in (await s.get_characteristics_async()).characteristics:
+                    cs = await asyncio.wait_for(s.get_characteristics_async(), 8)
+                    self.log_stage('characteristics', status=str(cs.status), protocol_error=getattr(cs, 'protocol_error', None))
+                    require_success(cs, 'characteristics')
+                    for c in cs.characteristics:
                         cu = str(c.uuid).lower()
                         if cu == W.AE41:
                             rx = c
@@ -476,14 +673,9 @@ class Device:
 
                 if not rx or not tx:
                     mode = "UNCACHED" if use_uncached else "CACHED"
-                    if not svcs:
-                        raise RuntimeError(
-                            f"设备可达但发现 0 个服务（{mode}）："
-                            f"这个地址没有 GATT 服务表。手柄若是 Switch 模式（系统里叫 "
-                            f"Pro Controller、走经典蓝牙），就没有 AE40 配置通道，"
-                            f"要切回私有（配置）模式才能改键")
                     raise RuntimeError(
-                        f"没找到 AE41/AE42（本次拿到 {len(svcs)} 个服务，cache={mode}）")
+                        f'services: 发现成功但未找到 AE41/AE42；服务数={len(svcs)}，cache={mode}，'
+                        f'connection_status={int(dev.connection_status)}')
 
                 # 关键校验：服务表可能是系统缓存里翻出来的，链路根本没建立。
                 # 死地址（切档前的旧 MAC）就会这样「看起来连上了」——实测能拿回
@@ -505,8 +697,10 @@ class Device:
                 print(f"[桥] AE41 属性=0x{_props:02X}"
                       f"{'  WriteWithoutResponse' if _props & 4 else '  Write(with response)'}")
                 self.got = asyncio.Queue()
+                self.resp_q = asyncio.Queue()
                 self.lock = asyncio.Lock()
                 self._loop = asyncio.get_event_loop()
+                self._reader_task = self._loop.create_task(self._reader_loop(self.got, self.resp_q))
 
                 def on_changed(_s, args):
                     """WinRT 在 **COM 线程**回调，不是事件循环线程。
@@ -531,26 +725,28 @@ class Device:
                         pass
 
                 self._on_changed = on_changed
-                try:
-                    self._token = tx.add_value_changed(on_changed)   # PyWinRT 返回注册 token
-                except Exception:
-                    self._token = None
-                await tx.write_client_characteristic_configuration_descriptor_async(CCCD.NOTIFY)
+                self._token = tx.add_value_changed(on_changed)
+                self.log_stage('subscribe_start')
+                subscription = await asyncio.wait_for(
+                    tx.write_client_characteristic_configuration_descriptor_async(CCCD.NOTIFY), 8)
+                self.log_stage('subscribe', status=str(subscription))
+                require_success(subscription, 'subscribe')
                 await asyncio.sleep(0.4)
-                self.connected = True
                 await self.tune_connection()
                 await self.negotiate_mtu()
                 await self.read_battery()
+                self.connected = True
+                self.last_error = None
+                self.log_stage('ready', elapsed=round(time.monotonic() - started, 3))
                 return self.name
-            except Exception as e:
+            except BaseException as e:
                 last = e
-                if dev is not None:
-                    try:
-                        dev.close()
-                    except Exception:
-                        pass
-                self.dev = None
-                if attempt < 3:
+                self.last_error = f'{self.diagnostics[-1]["stage"]}: {type(e).__name__}: {e}'
+                self.log_stage('failed', error=self.last_error)
+                self._release()
+                if not isinstance(e, Exception):
+                    raise
+                if attempt < attempts:
                     print(f"[桥] 连接第 {attempt} 次失败：{e} —— 重试")
         raise last if last else RuntimeError("连接失败")
 
@@ -583,6 +779,8 @@ class Device:
         except Exception as e:
             print(f"[桥] 设置首选连接参数失败：{type(e).__name__}: {e}")
 
+        if self.sess is not None:
+            return
         try:
             from winrt.windows.devices.bluetooth.genericattributeprofile import GattSession
             self.sess = await asyncio.wait_for(
@@ -600,22 +798,12 @@ class Device:
         WinRT **没有** requestMtu，只能读 GattSession 的协商结果。分片按
         MTU-7 走，别再写死 16；只有 MTU 真是 23 时才退回 16。
         """
-        from winrt.windows.devices.bluetooth.genericattributeprofile import GattSession
         self.mtu = None
         try:
-            sess = await asyncio.wait_for(
-                GattSession.from_device_id_async(self.dev.bluetooth_device_id), 4)
-            try:
-                pdu = int(sess.max_pdu_size or 0)
-                self.mtu = pdu
-                if pdu > 27:
-                    self.chunk = max(16, min(pdu - 7, 240))
-                print(f"[桥] MTU={pdu} → 分片 {self.chunk} 字节")
-            finally:
-                try:
-                    sess.close()
-                except Exception:
-                    pass
+            pdu = int(self.sess.max_pdu_size or 0)
+            self.mtu = pdu
+            self.chunk = max(16, min(pdu - 7, 240)) if pdu > 27 else DEFAULT_CHUNK
+            print(f"[桥] MTU={pdu} → 分片 {self.chunk} 字节")
         except Exception as e:
             print(f"[桥] 读 MTU 失败，按 {self.chunk} 字节分片继续：{type(e).__name__}")
         return self.mtu
@@ -635,13 +823,95 @@ class Device:
             self.battery = None
         return self.battery
 
+    async def _reader_loop(self, q, resp_q):
+        """唯一的 BLE 帧消费者：重组 B4 帧后按 cmd 分流。
+
+        g_kt 是持续推送的通知，绝不能丢给普通 query()（会被当成迟到包丢弃，
+        还会打乱重组游标），单独进 INPUT_EVENTS 给按键定位轮询取走。
+        """
+        buf = bytearray()
+        try:
+            while True:
+                ch = await q.get()
+                if len(ch) < 4:
+                    continue
+                if ch[2] & 0x80:
+                    buf = bytearray(ch[4:])
+                elif buf:
+                    buf += ch[4:]
+                else:
+                    continue
+                if (ch[2] & 0x7F) != 1:
+                    continue
+                payload = bytes(buf)
+                buf.clear()
+                cmd = _peek_cmd(payload)
+                if cmd == "g_kt" or (self.input_active and cmd is None):
+                    if not self.input_active:
+                        continue
+                    try:
+                        msg = W.mp_decode(payload)
+                    except Exception:
+                        msg = None
+                    ev = parse_gkt(msg) if isinstance(msg, dict) else None
+                    if ev is not None:
+                        _push_input_event(ev)
+                    continue
+                resp_q.put_nowait(payload)
+        except asyncio.CancelledError:
+            pass
+
     def _drain(self):
-        if self.got is not None:
-            while not self.got.empty():
+        if self.resp_q is not None:
+            while not self.resp_q.empty():
                 try:
-                    self.got.get_nowait()
+                    self.resp_q.get_nowait()
                 except Exception:
                     break
+
+    async def start_input(self):
+        """进入按键定位：发 s_key_test(sw=1, gk=0)，300ms 内回 s_key_test / g_kt 或超时都算成功。"""
+        global INPUT_SESSION, INPUT_SEQ
+        if not self.connected:
+            raise LinkLost(self.last_error or "未连接")
+        self.input_active = True
+        self.input_last_poll = time.monotonic()
+        _bump_input_session()
+        seq0 = INPUT_SEQ
+        try:
+            raw = await self.query(build_key_test(True, 0), timeout=0.35, cmd="s_key_test")
+        except Exception:
+            self.input_active = False
+            raise
+        if raw is not None:
+            try:
+                msg = W.mp_decode(raw)
+            except Exception:
+                msg = None
+            if isinstance(msg, dict):
+                m = msg.get("map")
+                if isinstance(m, dict) and "sw" in m:
+                    m = m.get("sw")
+                elif isinstance(m, list) and m and isinstance(m[0], dict) and "sw" in m[0]:
+                    m = m[0].get("sw")
+                if isinstance(m, (int, float)) and not isinstance(m, bool) and m != 0:
+                    self.input_active = False
+                    _bump_input_session()
+                    return {"ok": False, "rejected": True,
+                            "error": "手柄拒绝了按键定位（s_key_test 返回非 0）"}
+        self.input_last_poll = time.monotonic()
+        return {"ok": True, "active": True, "session": INPUT_SESSION, "seq": seq0}
+
+    async def stop_input(self):
+        """退出按键定位：发 s_key_test(sw=0, gk=0)。超时也视为已退出（与官方一致）。"""
+        self.input_active = False
+        _bump_input_session()
+        if self.connected:
+            try:
+                await self.query(build_key_test(False, 0), timeout=0.35, cmd="s_key_test")
+            except Exception:
+                pass
+        return {"ok": True, "active": False}
 
     async def _send(self, payload: bytes):
         from winrt.windows.storage.streams import DataWriter
@@ -704,6 +974,9 @@ class Device:
     def _mark_lost(self, why: str):
         self.connected = False
         self.last_error = why
+        if self.input_active:
+            self.input_active = False
+            _bump_input_session()
 
     async def query(self, payload: bytes, timeout: float = 5.0, cmd: str | None = None):
         """发一条，收完整响应，返回 msgpack 原始字节（不含帧头）。超时返回 None。
@@ -730,7 +1003,7 @@ class Device:
                     raise LinkLost(self.last_error) from e
                 raise
             deadline = loop.time() + timeout
-            buf = bytearray()
+            rq = self.resp_q
             while True:
                 left = deadline - loop.time()
                 if left <= 0:
@@ -740,22 +1013,15 @@ class Device:
                         raise LinkLost(self.last_error)
                     return None
                 try:
-                    ch = await asyncio.wait_for(self.got.get(), left)
+                    payload = await asyncio.wait_for(rq.get(), left)
                 except asyncio.TimeoutError:
                     if not self._alive():
                         self._mark_lost("链路已断开（命令无响应，且设备已离线）")
                         raise LinkLost(self.last_error)
                     return None
-                if ch[2] & 0x80:            # 首帧：重新起一条消息
-                    buf = bytearray(ch[4:])
-                else:                       # 后续帧
-                    buf += ch[4:]
-                if (ch[2] & 0x7F) != 1:     # 还有后续帧
-                    continue
-                if cmd is None or _peek_cmd(buf) == cmd:
+                if cmd is None or _peek_cmd(payload) == cmd:
                     self.last_error = None
-                    return bytes(buf)
-                buf = bytearray()           # 不是等的那条，丢掉接着等
+                    return payload
 
     def close(self):
         self._release(close_dev=True)
@@ -822,14 +1088,70 @@ class Handler(SimpleHTTPRequestHandler):
 
     # ---------- 路由 ----------
     def do_GET(self):
-        if self.path.split("?")[0] == "/api/status":
+        p = self.path.split("?")[0]
+        if p == "/api/status":
             self._json(status())
+            return
+        if p == "/api/input/poll":
+            from urllib.parse import urlparse, parse_qs
+            qs = parse_qs(urlparse(self.path).query)
+            try:
+                session = int(qs["session"][0]) if "session" in qs else None
+                after = int(qs.get("after", ["0"])[0] or 0)
+                wait = min(5.0, max(0.05, float(qs.get("wait", ["1.5"])[0] or 1.5)))
+            except ValueError:
+                self._json({"error": "参数格式不对"}, 400)
+                return
+            d = DEVICE
+            if d is not None and d.input_active and (session is None or session == INPUT_SESSION):
+                d.input_last_poll = time.monotonic()
+            deadline = time.monotonic() + wait
+            with INPUT_COND:
+                while True:
+                    if session is not None and session != INPUT_SESSION:
+                        break
+                    if not (d is not None and d.input_active):
+                        break
+                    if any(e["seq"] > after for e in INPUT_EVENTS):
+                        break
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        break
+                    INPUT_COND.wait(left)
+                evs = [e for e in INPUT_EVENTS if e["seq"] > after]
+                sess = INPUT_SESSION
+                seq = INPUT_SEQ
+                active = bool(d is not None and d.input_active and session == sess)
+            self._json({"ok": True, "active": active, "session": sess, "seq": seq, "events": evs})
             return
         super().do_GET()
 
     def do_POST(self):
         path = self.path.split("?")[0]
         try:
+            if path == "/api/input/start":
+                if not DEVICE or not DEVICE.connected:
+                    self._json({"ok": False, "connected": False, "disconnected": True,
+                                "error": "手柄未连接"})
+                    return
+                try:
+                    r = run_ble(DEVICE.start_input(), 6)
+                except LinkLost as e:
+                    _start_recover()
+                    self._json({"ok": False, "error": str(e), "disconnected": True,
+                                "connected": False})
+                    return
+                self._json(r)
+                return
+
+            if path == "/api/input/stop":
+                try:
+                    r = run_ble(DEVICE.stop_input(), 6)
+                except Exception as e:
+                    r = {"ok": False, "active": False, "error": str(e)}
+                self._json(r)
+                return
+
             if path == "/api/send":
                 q = self._read_json()
                 hexstr = (q.get("hex") or "").strip()
@@ -905,10 +1227,14 @@ def status():
     return {
         "ok": True,
         "bridge": True,
+        "build": BUILD_ID,
+        "candidate": asdict(d.candidate) if d and d.candidate else None,
+        "diagnostics": list(d.diagnostics) if d else [],
         "connecting": CONNECTING,
         "recovering": RECOVERING,
         "connected": connected,
         "alive": alive,
+        "input_active": bool(d and d.input_active),
         "name": d.name if d else None,
         "addr": ((d.addr or None) if d else None),
         "battery": d.battery if d else None,
@@ -952,56 +1278,33 @@ def do_connect(wait_sec: float = 0.0):
 
 def _connect_once(quick: bool = False):
     last = None
-    tried = set()
-    plan = ((False, 1), (True, 1 if quick else 2))
-    for fresh, tries in plan:
-        # 解析地址本身也可能超时（上一轮连接把 loop 占着，扫描排不上队）。
-        # 以前这里没有保护，一次超时就把整轮 _connect_once 打断，
-        # 启动时直接放弃、也不再重试 —— 表现就是「一直在连旧地址」。
-        from_scan = False
+    # 先尝试历史身份；失败后扫描，再扫描一次处理重启。
+    for round_index in range(3):
+        fresh = round_index > 0
         try:
-            addr, from_scan = run_ble(
-                resolve_addr(None if fresh else CONFIG.addr, fresh=fresh), 16)
+            candidates = run_ble(resolve_candidates(CONFIG.addr, fresh=fresh), 16)
         except Exception as e:
-            print(f"[桥] 解析地址失败：{type(e).__name__}: {e}")
             last = e
-            addr = None
-        if not addr:
-            last = RuntimeError("没找到手柄广播（可能已关机或休眠，或被手机 / Switch 占着）")
-            if fresh:
-                break
-            print("[桥] 缓存地址没用，重新扫描")
+            DEVICE.last_error = f'scan: {type(e).__name__}: {e}'
             continue
-        if addr in tried:
-            # 同一个 MAC 不代表能跳过：第 1 轮失败往往是因为它当时还挂在
-            # 经典蓝牙（Switch 模式）上，扫描到时已经切回 BLE 广播了。
-            print(f"[桥] 又是 {addr}，但它现在是广播状态，再试一次")
-        tried.add(addr)
-        DEVICE.addr = addr
-        # 扫描到的地址必须先 UNCACHED 重新发现服务：系统里存的是上一次（连不上时）
-        # 的空服务表，走 CACHED 会一直读到 0 个服务。缓存 / 配对表来的地址则可以先
-        # 走 CACHED（快），失败后 connect() 自己会再用 UNCACHED 重试一次。
-        uncached = fresh or from_scan
-        # 只有「纯缓存地址」（没扫描验证过）才给短预算：它能连上 1~3 秒就成，
-        # 超过 12 秒基本不会成，继续等只会白占时间。
-        budget = 45 if uncached else 12
-        try:
-            name = run_ble(DEVICE.connect(attempts=tries, force_uncached=uncached), budget)
-            _save_last_addr(addr)
-            print(f"[桥] 已连接 {name} ({addr})")
-            return status()
-        except Exception as e:
-            last = e
-            DEVICE.connected = False
-            # 缓存地址任何形式的失败都作废 —— 切档换地址是最常见的原因，
-            # 留着它下轮又会先撞 12 秒。清掉后下一轮直接扫描；
-            # 真扫不到（鼠标档连上 Windows 后不广播）还有配对表兜底。
-            if not uncached:
-                _clear_last_addr()
-                print(f"[桥] 缓存地址 {addr} 作废（{type(e).__name__}），下一轮改扫描")
-            print(f"[桥] 连接 {addr} 失败：{type(e).__name__}: {e}")
-    return {"ok": False, "connected": False,
-            "error": (f"{type(last).__name__}: {last}" if last else "连接失败")}
+        for candidate in candidates:
+            DEVICE.addr = candidate.addr
+            DEVICE.candidate = candidate
+            try:
+                name = run_ble(DEVICE.connect(attempts=1, force_uncached=fresh), 45)
+                _save_last_addr(candidate.addr)
+                print(f'[桥] 已连接 {name} ({candidate.addr}) build={BUILD_ID}')
+                return status()
+            except Exception as e:
+                last = e
+                DEVICE.last_error = DEVICE.last_error or f'{type(e).__name__}: {e}'
+                if candidate.source == 'cache':
+                    _clear_last_addr()
+                print(f'[桥] 候选连接失败 {candidate.addr}: {DEVICE.last_error}')
+    error = (DEVICE.last_error or f'{type(last).__name__}: {last}') if last else '没有找到可连接的目标广播或历史身份'
+    DEVICE.last_error = error
+    return dict(ok=False, connected=False, error=error, build=BUILD_ID,
+                diagnostics=list(DEVICE.diagnostics))
 
 
 def _start_recover(seconds: float = RECOVER_SECONDS):
@@ -1031,6 +1334,21 @@ def _start_recover(seconds: float = RECOVER_SECONDS):
 
 
 # ---------------------------------------------------------------- main
+
+async def _input_watchdog():
+    """兜底保护：网页崩溃/关页后若 15 秒没人来取输入，自动发 sw=0 退出测试态。"""
+    while True:
+        await asyncio.sleep(2.0)
+        d = DEVICE
+        if d is None or not d.input_active:
+            continue
+        if time.monotonic() - d.input_last_poll > 15.0:
+            print("[桥] 按键定位超过 15 秒无轮询，自动退出按键测试态")
+            try:
+                await d.stop_input()
+            except Exception:
+                pass
+
 
 async def _auto_connect():
     """启动时的自动连接，跑在 loop 里（不挡 HTTP 服务，网页能秒开）。
@@ -1078,11 +1396,12 @@ def main():
         # 端口被占多半是已经开着一份了 —— 直接把网页打开，别报错退出
         print(f"[!] 端口 {CONFIG.port} 已被占用（{e}），可能已经开着一份，直接打开网页")
         import webbrowser
-        webbrowser.open(f"http://127.0.0.1:{CONFIG.port}/keymap.html")
+        webbrowser.open(f"http://127.0.0.1:{CONFIG.port}/keymap-new.html")
         return 0
 
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    url = f"http://127.0.0.1:{CONFIG.port}/keymap.html"
+    url = f"http://127.0.0.1:{CONFIG.port}/keymap-new.html"
+    print(f"[桥] build={BUILD_ID} started={time.strftime('%Y-%m-%d %H:%M:%S%z')} entry=bridge executable={sys.executable}")
     print(f"[桥] 网页：{url}")
     print(f"[桥] 状态：{url.replace('keymap.html', 'api/status')}")
     print("[桥] 关掉这个窗口即退出")
@@ -1090,6 +1409,7 @@ def main():
     # 连手柄放后台：以前是先连再起服务，扫描 + 重试的那十几秒里网页根本打不开
     if not CONFIG.no_auto:
         LOOP.create_task(_auto_connect())
+    LOOP.create_task(_input_watchdog())
 
     if CONFIG.open_browser:
         import webbrowser

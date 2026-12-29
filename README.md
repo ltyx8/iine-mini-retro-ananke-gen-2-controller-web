@@ -11,14 +11,22 @@
 
 ## 快速开始
 
-需要 **Windows 10 及以上系统** 与 **Python 3.10+**。
+**免安装（推荐）**：到 [Releases](https://github.com/ltyx8/iine-mini-retro-ananke-gen-2-controller-web/releases) 下载最新版 `IINE-Keymap-v*.zip`，解压后双击 `IINE-Keymap.exe` 即可。
+
+**源码运行**：需要 **Windows 10 及以上系统** 与 **Python 3.10+**。
 
 ```bash
 pip install -r requirements.txt
 python analysis/bridge.py --port 8848 --open
 ```
 
-启动后会自动打开 `http://127.0.0.1:8848/keymap.html`，点击「连接手柄」即可读取当前配置。
+启动后会自动打开新前端 `http://127.0.0.1:8848/keymap-new.html`（旧版 `keymap.html` 仍可手动访问）。连接手柄后自动读取全部配置；改完点「应用」写入固件并回读校验。
+
+### 按键定位（2.0 新增）
+
+连接手柄后，在改键页点击顶部「按键定位」，再直接按手柄上的实体键，页面会自动弹出该键在当前标签页下的配置气泡，不用在示意图里找键。定位期间可切换底部标签页（切到「其他」页时按键会定位到键盘页），再点一次按钮退出。应用写入或恢复出厂时会自动暂停并在完成后恢复定位。
+
+> 按键定位使用 `s_key_test` / `g_kt` 协议，官方要求手柄固件 `version >= 0x1800`。旧固件手柄可正常改键，但需先在官方 App 升级固件后才能使用按键定位。
 
 常用参数：`--addr <MAC>` 指定蓝牙地址 · `--port <端口>` 指定端口（默认 `8848`）· `--no-auto` 启动时不自动连接 · `--chunk <N>` 自定义分片大小 · `--open` / `--no-open` 控制是否自动打开浏览器
 
@@ -52,7 +60,8 @@ python analysis/bridge.py --port 8848 --open
 analysis/
 ├── bridge.py                 本地桥接服务：HTTP 服务与 BLE GATT 双向通信
 ├── winrt_link.py             WinRT 蓝牙链路封装与 V1 协议帧构建
-├── web/keymap.html           浏览器可视化改键主界面
+├── web/keymap-new.html       新前端可视化改键主界面（默认打开）
+├── web/keymap.html           旧版浏览器改键界面
 ├── web/assets/ & web/data/   手柄示意图、图标及按键坐标数据
 ├── *_probe.py                各配置表读写测试脚本（kb / mouse / cs / gp）
 ├── *_backup.json             各配置表的出厂基线备份
